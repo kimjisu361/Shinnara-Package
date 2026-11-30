@@ -11,6 +11,7 @@ import { AdminUser, AdminAuthStatus } from '../types';
 export interface ServerVerifyResult {
   ok: boolean;
   isAdmin: boolean;
+  status?: number;
   email?: string;
   emailVerified?: boolean;
   message?: string;
@@ -83,44 +84,75 @@ export const resendVerificationEmail = async (): Promise<void> => {
 };
 
 /**
- * Calls Netlify Serverless Function to cryptographically verify Firebase ID token and admin privileges.
+ * Calls same-origin POST /api/admin/verify to cryptographically verify Firebase ID token and admin privileges.
  */
 export const verifyAdminWithServer = async (idToken: string): Promise<ServerVerifyResult> => {
   try {
-    console.log('[adminAuth] /.netlify/functions/verify-admin 서버리스 함수 호출 시작...');
-    const res = await fetch('/.netlify/functions/verify-admin', {
+    console.log('[adminAuth] POST /api/admin/verify 서버 검증 호출 시작...');
+    const res = await fetch('/api/admin/verify', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
     });
 
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      console.warn('[adminAuth] 서버리스 검증 응답 오류 (HTTP ' + res.status + '):', data);
+    const contentType = (res.headers.get('content-type') || '').trim();
+    const rawText = await res.text();
+    const isHtml =
+      contentType.toLowerCase().includes('text/html') ||
+      /^\s*(<!doctype|<html|<head|<body)/i.test(rawText);
+
+    if (isHtml) {
+      const titleMatch = rawText.match(/<title[^>]*>([^<]+)<\/title>/i);
+      const htmlTitle = titleMatch ? titleMatch[1].trim() : '';
+      const urlDetail = res.url ? `, 응답 URL: ${res.url}${res.redirected ? ' (리다이렉트됨)' : ''}` : '';
       return {
         ok: false,
         isAdmin: false,
+        status: res.status,
+        message: `POST /api/admin/verify가 JSON 대신 HTML${htmlTitle ? `('${htmlTitle}')` : ''}을 반환했습니다. (HTTP ${res.status}, Content-Type: ${contentType || '없음'}${urlDetail})`,
+      };
+    }
+
+    let data: Record<string, any> = {};
+    try {
+      data = rawText ? (JSON.parse(rawText) as Record<string, any>) : {};
+    } catch {
+      return {
+        ok: false,
+        isAdmin: false,
+        status: res.status,
+        message: `POST /api/admin/verify 응답이 JSON이 아닙니다. (HTTP ${res.status}, Content-Type: ${contentType || '없음'})`,
+      };
+    }
+
+    if (!res.ok) {
+      console.warn('[adminAuth] 서버 검증 응답 오류 (HTTP ' + res.status + '):', data);
+      return {
+        ok: false,
+        isAdmin: false,
+        status: res.status,
         message: data.message || `서버 검증 실패 (HTTP ${res.status})`,
       };
     }
 
-    const data = await res.json();
-    console.log('[adminAuth] 서버리스 검증 응답 성공:', data);
+    console.log('[adminAuth] 서버 검증 응답 성공:', data);
     return {
       ok: true,
       isAdmin: Boolean(data.isAdmin),
+      status: res.status,
       email: data.email,
       emailVerified: data.emailVerified,
       message: data.message,
     };
   } catch (err: any) {
-    console.error('[adminAuth] 서버리스 검증 요청 실패:', err);
+    console.error('[adminAuth] 서버 검증 요청 실패:', err);
     return {
       ok: false,
       isAdmin: false,
-      message: '서버리스 검증 함수에 연결할 수 없습니다. (배포 환경 또는 Netlify Dev에서 동작)',
+      message: '서버 검증 API(/api/admin/verify)에 연결할 수 없습니다.',
     };
   }
 };
@@ -130,7 +162,7 @@ export const verifyAdminWithServer = async (idToken: string): Promise<ServerVeri
  * 1. Confirms user is logged in
  * 2. Confirms email matches the designated ADMIN_ALLOWED_EMAIL
  * 3. Confirms email_verified === true (blocks unauthorized / unverified users from gaining 'authenticated')
- * 4. Obtains Firebase ID token and performs cryptographic server verification via Netlify Function
+ * 4. Obtains Firebase ID token and performs cryptographic server verification via POST /api/admin/verify
  * 5. Only delivers 'authenticated' when:
  *    - target email matches
  *    - emailVerified is true
@@ -169,9 +201,18 @@ export const subscribeAdminAuth = (
       displayName: firebaseUser.displayName,
     };
 
-    // Step 1: Check designated administrator email
+    // Step 1: Check designated administrator email (also verify with server so 403 is enforced server-side)
     if (!isTargetEmail) {
-      callback('unauthorized', adminUser, undefined, null);
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        if (seq !== authSequence) return;
+        const serverResult = await verifyAdminWithServer(idToken);
+        if (seq !== authSequence) return;
+        callback('unauthorized', adminUser, undefined, serverResult);
+      } catch {
+        if (seq !== authSequence) return;
+        callback('unauthorized', adminUser, undefined, null);
+      }
       return;
     }
 
@@ -242,7 +283,9 @@ export const refreshAdminAuthState = async (
     };
 
     if (!isTargetEmail) {
-      callback('unauthorized', adminUser, undefined, null);
+      const idToken = await firebaseUser.getIdToken(true);
+      const serverResult = await verifyAdminWithServer(idToken);
+      callback('unauthorized', adminUser, undefined, serverResult);
       return;
     }
 

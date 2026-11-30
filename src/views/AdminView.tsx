@@ -29,20 +29,32 @@ import {
   Database,
   Layers,
   Shield,
+  SlidersHorizontal,
+  Image as ImageIcon,
+  MessageCircle,
+  Code2,
 } from 'lucide-react';
 import { PortfolioManager } from '../components/admin/PortfolioManager';
 
 interface AdminViewProps {
   onNavigate: (tab: PageTab) => void;
+  onOpenAssetManager: () => void;
+  onOpenKakaoConfig: () => void;
+  onOpenGoogleSitesGuide: () => void;
 }
 
-export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
+export const AdminView: React.FC<AdminViewProps> = ({
+  onNavigate,
+  onOpenAssetManager,
+  onOpenKakaoConfig,
+  onOpenGoogleSitesGuide,
+}) => {
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus>('loading');
   const [currentUser, setCurrentUser] = useState<AdminUser | null>(null);
   const [idToken, setIdToken] = useState<string>('');
 
-  // Admin Sub-Tab: 'portfolio' (작업 사례 관리) | 'security' (보안 및 서버 현황)
-  const [adminTab, setAdminTab] = useState<'portfolio' | 'security'>('portfolio');
+  // Admin Sub-Tab: 'portfolio' | 'settings' | 'security'
+  const [adminTab, setAdminTab] = useState<'portfolio' | 'settings' | 'security'>('portfolio');
 
   // Login form state
   const [emailInput, setEmailInput] = useState<string>(ADMIN_ALLOWED_EMAIL);
@@ -289,10 +301,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
             </div>
             <div>
               <h3 className="text-base font-bold text-[#292532]">
-                서버리스 토큰 검증 진행 중
+                서버 토큰 검증 진행 중
               </h3>
               <p className="text-xs text-[#777180] mt-1.5 leading-relaxed">
-                Netlify 서버리스 함수(<code>/.netlify/functions/verify-admin</code>)와 Google Identity Toolkit을 통해 토큰의 진위 여부 및 관리자 권한을 검증하고 있습니다...
+                서버 검증 API(<code>POST /api/admin/verify</code>)와 Google Identity Toolkit을 통해 토큰의 진위 여부 및 관리자 권한을 검증하고 있습니다...
               </p>
             </div>
             <Loader2 className="w-5 h-5 animate-spin text-[#8B6CF6]" />
@@ -403,10 +415,24 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
               <p className="text-xs text-[#777180] leading-relaxed">
                 현재 로그인된 계정(<strong>{currentUser?.email}</strong>)은 신나라패키지 공식 관리자 권한이 부여되지 않았습니다.
               </p>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-[#514078]">
-                허용 관리자: {ADMIN_ALLOWED_EMAIL}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-[#514078] space-y-1">
+                <div>허용 관리자: {ADMIN_ALLOWED_EMAIL}</div>
+                {serverVerify && (
+                  <div className="text-rose-700">
+                    서버 응답: {serverVerify.status ? `HTTP ${serverVerify.status} · ` : ''}
+                    {serverVerify.message || '권한 없음'} (isAdmin: {String(serverVerify.isAdmin)})
+                  </div>
+                )}
               </div>
-              <div className="pt-2 flex justify-center gap-2">
+              <div className="pt-2 flex flex-col sm:flex-row justify-center gap-2">
+                <button
+                  onClick={handleRefreshAuth}
+                  disabled={isRefreshing}
+                  className="px-4 py-2 bg-[#8B6CF6] hover:bg-[#7854f3] disabled:opacity-60 text-white rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                  <span>서버 토큰 재검증</span>
+                </button>
                 <button
                   onClick={handleLogout}
                   className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold transition-colors"
@@ -489,14 +515,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                   서버 측 관리자 검증에 실패했습니다
                 </h2>
                 <p className="text-xs text-[#777180] mt-1.5 leading-relaxed">
-                  신나라패키지 보안 시스템은 클라이언트 로그인 결과만으로 관리자 화면 접근을 허용하지 않으며, Netlify 서버리스 함수의 암호학적 토큰 검증(HTTP 200, isAdmin)을 필수로 요구합니다.
+                  신나라패키지 보안 시스템은 클라이언트 로그인 결과만으로 관리자 화면 접근을 허용하지 않으며, 서버 검증 API(<code>POST /api/admin/verify</code>)의 토큰 검증(HTTP 200, isAdmin: true)을 필수로 요구합니다.
                 </p>
               </div>
 
               {/* Error Message Box */}
               <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-mono text-rose-800 leading-relaxed">
-                <span className="font-bold block mb-1">검증 응답 내용:</span>
-                {serverVerify?.message || '서버리스 검증 함수에 연결할 수 없습니다. (배포 환경 또는 Netlify Dev에서 동작)'}
+                <span className="font-bold block mb-1">
+                  검증 응답 내용{serverVerify?.status ? ` (HTTP ${serverVerify.status})` : ''}:
+                </span>
+                {serverVerify?.message || '서버 검증 API(/api/admin/verify)에 연결할 수 없습니다.'}
               </div>
 
               {/* Architecture & Troubleshooting Notice */}
@@ -507,8 +535,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                 </div>
                 <ul className="list-disc list-inside space-y-1 text-[11px] text-[#777180]">
                   <li>서버 검증이 완료되지 않은 상태에서는 작업 사례 등록, 수정, 삭제 등의 관리자 기능이 엄격히 차단됩니다.</li>
-                  <li><strong>로컬 개발 환경:</strong> Vite 단독 실행 시 Netlify 서버리스 함수가 없을 수 있으며, <code>netlify dev</code> 환경 또는 배포 환경에서 정상 검증됩니다.</li>
-                  <li><strong>배포 환경:</strong> Netlify 서버 환경 변수(<code>ADMIN_ALLOWED_EMAIL</code>, <code>FIREBASE_PROJECT_ID</code>, <code>FIREBASE_API_KEY</code>)가 올바르게 설정되어 있는지 확인해 주세요.</li>
+                  <li><strong>엔드포인트:</strong> 동일 출처 서버 라우트 <code>POST /api/admin/verify</code>를 통해 Firebase ID 토큰을 검증합니다.</li>
+                  <li><strong>환경 변수:</strong> 서버 환경 변수(<code>ADMIN_ALLOWED_EMAIL</code>, <code>FIREBASE_PROJECT_ID</code>, <code>FIREBASE_API_KEY</code> 또는 <code>VITE_FIREBASE_*</code>)가 올바르게 설정되어 있는지 확인해 주세요.</li>
                   <li>실제 Firestore 데이터베이스 쓰기 권한은 백엔드의 <strong>Firestore Security Rules</strong>에 의해 독립적으로 강제됩니다.</li>
                 </ul>
               </div>
@@ -585,7 +613,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                     <>
                       <ShieldCheck className="w-4 h-4 text-emerald-600" />
                       <span>
-                        서버 검증(Netlify Function HTTP 200, isAdmin: true) 통과 확인
+                        서버 검증(POST /api/admin/verify · HTTP 200, isAdmin: true) 통과 확인
                       </span>
                     </>
                   ) : (
@@ -604,7 +632,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
             </div>
 
             {/* Admin Sub-Navigation */}
-            <div className="flex items-center gap-2 border-b border-[#E8E3F0] pb-2">
+            <div className="flex flex-wrap items-center gap-2 border-b border-[#E8E3F0] pb-2">
               <button
                 onClick={() => setAdminTab('portfolio')}
                 className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all ${
@@ -615,6 +643,17 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
               >
                 <Layers className="w-4 h-4" />
                 <span>작업 사례 (포트폴리오) 관리</span>
+              </button>
+              <button
+                onClick={() => setAdminTab('settings')}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                  adminTab === 'settings'
+                    ? 'bg-[#8B6CF6] text-white shadow-sm'
+                    : 'bg-white text-[#514078] border border-[#E8E3F0] hover:bg-[#F7F4FF]'
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>사이트 · 채널 설정</span>
               </button>
               <button
                 onClick={() => setAdminTab('security')}
@@ -629,12 +668,99 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
               </button>
             </div>
 
-            {/* Tab 1: Portfolio Management (Phase 1) - ONLY rendered when strictly authorized */}
+            {/* Tab 1: Portfolio Management - ONLY rendered when strictly authorized */}
             {adminTab === 'portfolio' && (
               <PortfolioManager
                 adminEmail={currentUser.email}
                 emailVerified={currentUser.emailVerified}
               />
+            )}
+
+            {/* Tab 2: Site & Channel Settings (Relocated from Visitor Views) */}
+            {adminTab === 'settings' && (
+              <div className="space-y-6">
+                <div className="bg-white border border-[#E8E3F0] rounded-2xl p-6 shadow-sm">
+                  <div className="mb-5">
+                    <span className="text-[11px] font-mono font-bold text-[#8B6CF6] uppercase tracking-wider">
+                      STUDIO & CHANNEL CONFIGURATION
+                    </span>
+                    <h2 className="text-lg sm:text-xl font-bold text-[#292532] mt-1">
+                      사이트 디자인 · 상담 채널 · 연동 관리
+                    </h2>
+                    <p className="text-xs text-[#777180] mt-1">
+                      방문자 화면에서 분리된 운영자 전용 설정입니다. 로고, 첫 화면 대표 이미지, 카카오톡 채널 링크, Google Sites 연동 안내를 관리할 수 있습니다.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* Card 1: Logo & Hero Image Settings */}
+                    <div className="p-5 rounded-2xl bg-[#F7F4FF]/70 border border-[#E8E3F0] flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="w-10 h-10 rounded-xl bg-white border border-[#B8A1F7]/40 text-[#8B6CF6] flex items-center justify-center mb-3 shadow-xs">
+                          <ImageIcon className="w-5 h-5" />
+                        </div>
+                        <h3 className="text-sm font-bold text-[#292532] mb-1">
+                          로고 및 이미지 설정
+                        </h3>
+                        <p className="text-xs text-[#777180] leading-relaxed">
+                          브랜드 로고, 마스코트 아이콘, 첫 화면 대표 이미지를 직접 업로드하거나 공개 작업 사례 사진 중 선택합니다.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onOpenAssetManager}
+                        className="w-full py-2.5 px-4 bg-[#8B6CF6] hover:bg-[#7854f3] text-white rounded-xl text-xs font-bold transition-colors shadow-xs"
+                      >
+                        로고 및 이미지 설정 열기
+                      </button>
+                    </div>
+
+                    {/* Card 2: KakaoTalk Channel Settings */}
+                    <div className="p-5 rounded-2xl bg-[#FEE500]/10 border border-[#FEE500]/60 flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="w-10 h-10 rounded-xl bg-[#FEE500] text-[#191919] flex items-center justify-center mb-3 shadow-xs">
+                          <MessageCircle className="w-5 h-5" />
+                        </div>
+                        <h3 className="text-sm font-bold text-[#292532] mb-1">
+                          카카오톡 채널 설정
+                        </h3>
+                        <p className="text-xs text-[#777180] leading-relaxed">
+                          방문자 화면의 [카카오톡 상담하기] 버튼 및 견적 문의 페이지에 연결되는 공식 카카오톡 채널 URL을 관리합니다.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onOpenKakaoConfig}
+                        className="w-full py-2.5 px-4 bg-[#FEE500] hover:bg-[#f5dc00] text-[#191919] rounded-xl text-xs font-bold transition-colors shadow-xs"
+                      >
+                        카카오톡 채널 설정 열기
+                      </button>
+                    </div>
+
+                    {/* Card 3: Google Sites Guide */}
+                    <div className="p-5 rounded-2xl bg-[#FAF9FC] border border-[#E8E3F0] flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="w-10 h-10 rounded-xl bg-white border border-[#E8E3F0] text-[#514078] flex items-center justify-center mb-3 shadow-xs">
+                          <Code2 className="w-5 h-5" />
+                        </div>
+                        <h3 className="text-sm font-bold text-[#292532] mb-1">
+                          Google Sites 연동 안내서
+                        </h3>
+                        <p className="text-xs text-[#777180] leading-relaxed">
+                          외부 Google Sites 임베드 코드, URL 연결 방법 및 외부 사이트 적용 가이드를 확인합니다.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onOpenGoogleSitesGuide}
+                        className="w-full py-2.5 px-4 bg-white hover:bg-[#F7F4FF] text-[#514078] border border-[#E8E3F0] rounded-xl text-xs font-bold transition-colors"
+                      >
+                        Google Sites 안내서 보기
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* Tab 2: Security & Status Verification */}
@@ -646,12 +772,12 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                   <div className="bg-white border border-[#E8E3F0] rounded-2xl p-5 shadow-sm">
                     <div className="flex items-center gap-2.5 mb-3 text-sm font-bold text-[#292532]">
                       <Server className="w-4 h-4 text-[#8B6CF6]" />
-                      <span>서버리스 토큰 검증 상태 (Netlify Function)</span>
+                      <span>서버 토큰 검증 상태 (POST /api/admin/verify)</span>
                     </div>
                     <div className="space-y-2 text-xs leading-relaxed">
                       <div className="flex items-center justify-between p-2 rounded-lg bg-[#FAF9FC] border border-[#E8E3F0]">
                         <span className="text-[#777180]">엔드포인트:</span>
-                        <span className="font-mono text-[#514078]">/.netlify/functions/verify-admin</span>
+                        <span className="font-mono text-[#514078]">POST /api/admin/verify</span>
                       </div>
                       <div className="flex items-center justify-between p-2 rounded-lg bg-[#FAF9FC] border border-[#E8E3F0]">
                         <span className="text-[#777180]">서버 검증 결과:</span>
@@ -688,7 +814,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                         </div>
                       )}
                       <div className="text-[11px] text-[#777180] pt-1">
-                        * 현재 로그인 세션에서 Netlify Function이 반환한 검증 결과를 실시간으로 표시합니다.
+                        * 현재 로그인 세션에서 서버 검증 API(/api/admin/verify)가 반환한 검증 결과를 실시간으로 표시합니다.
                       </div>
                     </div>
                   </div>
@@ -761,15 +887,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ onNavigate }) => {
                       </p>
                     </div>
 
-                    <div className="p-4 rounded-xl border border-[#E8E3F0] bg-slate-50 opacity-80">
+                    <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40">
                       <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-[#292532]">다음 단계: Cloudinary 서명 업로드</span>
-                        <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-medium">
-                          다음 예정 ☁️
+                        <span className="font-bold text-emerald-900">2차 구현: 작업 사진 첨부 &amp; Storage 연동</span>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                          구현됨 🖼️
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#777180] leading-relaxed">
-                        Netlify 서버리스 서명 발급을 통한 안전한 Cloudinary 직접 이미지 파일 업로드.
+                      <p className="text-[11px] text-emerald-800 leading-relaxed">
+                        관리자 인증 기반 JPG/PNG/WebP 업로드, 5MB 및 시그니처 검증, 비공개 사례 사진 접근 제어 연동.
                       </p>
                     </div>
 

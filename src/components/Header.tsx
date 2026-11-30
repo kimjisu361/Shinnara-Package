@@ -1,19 +1,17 @@
 import React, { useState } from 'react';
 import { PageTab, CustomAssets } from '../types';
-import { ArrowUpRight, Menu, X, Sparkles, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpRight, Menu, X } from 'lucide-react';
 
 interface HeaderProps {
   currentTab: PageTab;
   onSelectTab: (tab: PageTab) => void;
   customAssets: CustomAssets;
-  onOpenAssetManager: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   currentTab,
   onSelectTab,
   customAssets,
-  onOpenAssetManager,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -120,18 +118,8 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Primary Action & Asset Utility */}
+        {/* Zone 3: Primary Action */}
         <div className="flex items-center gap-3 shrink-0">
-          {/* Quick asset customizer button */}
-          <button
-            onClick={onOpenAssetManager}
-            className="p-2 text-[#777180] hover:text-[#514078] hover:bg-[#F7F4FF] rounded-lg transition-colors text-xs flex items-center gap-1.5 focus:outline-none"
-            title="로고 / 이미지 커스텀 관리"
-            aria-label="로고 및 이미지 설정"
-          >
-            <SlidersHorizontal className="w-4 h-4 text-[#8B6CF6]" />
-            <span className="hidden xl:inline text-xs font-medium">스튜디오 설정</span>
-          </button>
 
           {/* Standout Lavender CTA Button */}
           <button
@@ -182,16 +170,6 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <span>견적 문의하기</span>
               <ArrowUpRight className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenAssetManager();
-              }}
-              className="w-full py-2.5 text-xs text-[#777180] hover:text-[#514078] flex items-center justify-center gap-1.5"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#8B6CF6]" />
-              <span>로고 및 사진 커스텀 관리</span>
             </button>
           </div>
         </div>

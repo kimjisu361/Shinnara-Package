@@ -1,0 +1,43 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() &&
+        request.auth.token.email.lower() == 'rlawltn2232@gmail.com';
+    }
+
+    // Portfolio item images: /portfolio/{itemId}/{fileName}
+    // - Read: Email-verified admin OR published & non-deleted portfolio document in Firestore
+    // - Create / Update: Email-verified admin only, JPG/PNG/WebP, max 5MB
+    // - Delete: Email-verified admin only
+    match /portfolio/{itemId}/{fileName} {
+      allow read: if isAdmin() || (
+        firestore.exists(/databases/(default)/documents/portfolio/$(itemId)) &&
+        firestore.get(/databases/(default)/documents/portfolio/$(itemId)).data.is_published == true &&
+        firestore.get(/databases/(default)/documents/portfolio/$(itemId)).data.is_deleted == false
+      );
+
+      allow create, update: if isAdmin()
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+
+      allow delete: if isAdmin();
+    }
+
+    // Default deny all other Storage paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

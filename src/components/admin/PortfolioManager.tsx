@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { PortfolioItem } from '../../types';
 import {
   fetchAdminPortfolio,
@@ -9,7 +9,12 @@ import {
   restorePortfolioItem,
   hardDeletePortfolioItem,
   seedInitialPortfolioFromSamples,
+  generatePortfolioId,
+  uploadPortfolioImage,
+  syncPortfolioImageVisibility,
+  validatePortfolioImageFile,
 } from '../../lib/portfolioService';
+import { AdminPortfolioImage } from './AdminPortfolioImage';
 import {
   Plus,
   Edit3,
@@ -21,12 +26,13 @@ import {
   AlertCircle,
   Loader2,
   Sparkles,
-  ArrowUpDown,
   X,
   CheckCircle2,
   ExternalLink,
   Layers,
   Search,
+  Upload,
+  RefreshCw,
 } from 'lucide-react';
 
 interface PortfolioManagerProps {
@@ -49,6 +55,8 @@ interface FormState {
   goodsType: string;
   packMethod: string;
   imageUrl: string;
+  imagePath?: string;
+  initialPublished?: boolean;
   description: string;
   order: number;
   is_published: boolean;
@@ -61,9 +69,17 @@ const INITIAL_FORM: FormState = {
   goodsType: '',
   packMethod: '',
   imageUrl: '',
+  imagePath: '',
+  initialPublished: true,
   description: '',
   order: 1,
   is_published: true,
+};
+
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 };
 
 export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
@@ -82,7 +98,16 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [uploadStepText, setUploadStepText] = useState<string>('저장 중...');
+  const [modalError, setModalError] = useState<string>('');
+  const [modalErrorStage, setModalErrorStage] = useState<string>('');
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
+
+  // Local photo attachment state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string>('');
+  const [failedThumbIds, setFailedThumbIds] = useState<Record<string, boolean>>({});
 
   // Restore Modal State (explicit choice between private and published)
   const [restoreTargetItem, setRestoreTargetItem] = useState<PortfolioItem | null>(null);
@@ -91,6 +116,19 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
 
   // Seeding state
   const [isSeeding, setIsSeeding] = useState<boolean>(false);
+
+  // Manage object URL lifecycle for local file preview
+  useEffect(() => {
+    if (!selectedFile) {
+      setLocalPreviewUrl('');
+      return;
+    }
+    const objectUrl = URL.createObjectURL(selectedFile);
+    setLocalPreviewUrl(objectUrl);
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [selectedFile]);
 
   // Load items
   const loadItems = async () => {
@@ -124,12 +162,15 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
 
   // Open modal for Create
   const handleOpenCreateModal = () => {
-    // default order to next highest number
     const maxOrder = items.reduce((max, it) => Math.max(max, it.order || 0), 0);
     setForm({
       ...INITIAL_FORM,
       order: maxOrder + 1,
     });
+    setSelectedFile(null);
+    setModalError('');
+    setModalErrorStage('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setIsModalOpen(true);
   };
 
@@ -144,17 +185,73 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
       goodsType: item.goodsType || '',
       packMethod: item.packMethod || '',
       imageUrl: item.imageUrl || '',
+      imagePath: item.imagePath || '',
+      initialPublished: item.is_published,
       description: item.description || '',
       order: item.order || 0,
       is_published: item.is_published,
     });
+    setSelectedFile(null);
+    setModalError('');
+    setModalErrorStage('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setIsModalOpen(true);
+  };
+
+  const handleCloseModal = () => {
+    if (isSubmitting) return;
+    setIsModalOpen(false);
+    setSelectedFile(null);
+    setModalError('');
+    setModalErrorStage('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const validationError = validatePortfolioImageFile(file);
+    if (validationError) {
+      setModalErrorStage('파일 형식 · 용량 검사');
+      setModalError(validationError);
+      return;
+    }
+
+    setModalError('');
+    setModalErrorStage('');
+    setSelectedFile(file);
+  };
+
+  const handleTriggerFileSelect = () => {
+    if (isSubmitting) return;
+    fileInputRef.current?.click();
+  };
+
+  const handleCancelFileSelection = () => {
+    if (isSubmitting) return;
+    setSelectedFile(null);
+    setModalError('');
+    setModalErrorStage('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
+    setModalError('');
+    setModalErrorStage('');
+
     if (!form.title.trim()) {
-      alert('작업 사례 제목을 입력해 주세요.');
+      setModalErrorStage('입력 항목 확인');
+      setModalError('작업 사례 제목을 입력해 주세요.');
+      return;
+    }
+    if (!form.description.trim()) {
+      setModalErrorStage('입력 항목 확인');
+      setModalError('작업 상세 설명을 입력해 주세요.');
       return;
     }
 
@@ -164,41 +261,94 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
         : form.category;
 
     setIsSubmitting(true);
+    let currentStage = '사전 준비 및 권한 확인';
     try {
+      const targetId = form.id || generatePortfolioId();
+      let finalImageUrl = form.imageUrl || '';
+      let finalImagePath = form.imagePath || '';
+      const hasMediaPreStep = Boolean(
+        selectedFile || (form.id && finalImagePath && form.is_published !== form.initialPublished)
+      );
+
+      if (selectedFile) {
+        currentStage = '1단계 · 사진 업로드 (POST /api/admin/upload)';
+        setUploadStepText('1/2 사진 업로드 중...');
+        const uploaded = await uploadPortfolioImage({
+          file: selectedFile,
+          portfolioId: targetId,
+          isPublished: form.is_published,
+        });
+        finalImageUrl = uploaded.imageUrl;
+        finalImagePath = uploaded.imagePath;
+      } else if (
+        form.id &&
+        finalImagePath &&
+        form.is_published !== form.initialPublished
+      ) {
+        currentStage = '1단계 · 사진 공개 상태 동기화 (POST /api/admin/portfolio/image-visibility)';
+        setUploadStepText('1/2 사진 공개 상태 동기화 중...');
+        const syncedUrl = await syncPortfolioImageVisibility({
+          imagePath: finalImagePath,
+          isPublished: form.is_published,
+        });
+        if (syncedUrl) {
+          finalImageUrl = syncedUrl;
+        }
+      }
+
+      currentStage = hasMediaPreStep
+        ? '2단계 · 작업 사례 저장 (Firestore 데이터베이스)'
+        : '1단계 · 작업 사례 저장 (Firestore 데이터베이스)';
+      setUploadStepText(hasMediaPreStep ? '2/2 작업 사례 저장 중...' : '작업 사례 저장 중...');
+
+      const completionMessage = form.id
+        ? `'${form.title}' 작업 사례가 성공적으로 수정되었습니다.`
+        : `새 작업 사례 '${form.title}'이(가) 등록되었습니다.`;
+
       if (form.id) {
-        // Update
         await updatePortfolioItem(form.id, {
           title: form.title,
           category: finalCategory,
           goodsType: form.goodsType,
           packMethod: form.packMethod,
-          imageUrl: form.imageUrl,
+          imageUrl: finalImageUrl,
+          imagePath: finalImagePath,
           description: form.description,
           order: Number(form.order) || 0,
           is_published: form.is_published,
         });
-        showNotification(`'${form.title}' 작업 사례가 성공적으로 수정되었습니다.`);
       } else {
-        // Create
-        await createPortfolioItem({
-          title: form.title,
-          category: finalCategory,
-          goodsType: form.goodsType,
-          packMethod: form.packMethod,
-          imageUrl: form.imageUrl,
-          description: form.description,
-          order: Number(form.order) || 0,
-          is_published: form.is_published,
-          is_deleted: false,
-        });
-        showNotification(`새 작업 사례 '${form.title}'이(가) 등록되었습니다.`);
+        await createPortfolioItem(
+          {
+            title: form.title,
+            category: finalCategory,
+            goodsType: form.goodsType,
+            packMethod: form.packMethod,
+            imageUrl: finalImageUrl,
+            imagePath: finalImagePath,
+            description: form.description,
+            order: Number(form.order) || 0,
+            is_published: form.is_published,
+            is_deleted: false,
+          },
+          targetId
+        );
       }
 
+      // Show success ONLY after both image upload/visibility sync AND Firestore write have completed
+      showNotification(completionMessage);
       setIsModalOpen(false);
+      setSelectedFile(null);
+      setModalError('');
+      setModalErrorStage('');
       await loadItems();
     } catch (err: any) {
-      console.error('Error saving portfolio item:', err);
-      alert(`저장 실패: ${err?.message || '잠시 후 다시 시도해 주세요.'}`);
+      console.error(`[PortfolioManager] Save failed at [${currentStage}]:`, err);
+      setModalErrorStage(currentStage);
+      setModalError(
+        err?.message ||
+          '저장 중 오류가 발생했습니다. 입력 내용과 기존 사진은 유지되었으니 다시 시도해 주세요.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -206,15 +356,23 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
 
   const handleTogglePublish = async (item: PortfolioItem) => {
     try {
-      const nextStatus = await togglePortfolioPublish(item.id, item.is_published);
+      const result = await togglePortfolioPublish(item.id, item.is_published, item.imagePath);
       setItems((prev) =>
-        prev.map((it) => (it.id === item.id ? { ...it, is_published: nextStatus } : it))
+        prev.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                is_published: result.is_published,
+                imageUrl: result.imageUrl !== undefined ? result.imageUrl : it.imageUrl,
+              }
+            : it
+        )
       );
       showNotification(
-        `'${item.title}' 상태가 [${nextStatus ? '공개' : '비공개'}]로 변경되었습니다.`
+        `'${item.title}' 상태가 [${result.is_published ? '공개' : '비공개'}]로 변경되었습니다.`
       );
     } catch (err: any) {
-      alert(`상태 변경 실패: ${err?.message}`);
+      setError(`상태 변경 실패: ${err?.message || '잠시 후 다시 시도해 주세요.'}`);
     }
   };
 
@@ -224,13 +382,22 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
     }
 
     try {
-      await softDeletePortfolioItem(item.id);
+      const nextUrl = await softDeletePortfolioItem(item.id, item.imagePath);
       setItems((prev) =>
-        prev.map((it) => (it.id === item.id ? { ...it, is_deleted: true, is_published: false } : it))
+        prev.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                is_deleted: true,
+                is_published: false,
+                imageUrl: nextUrl !== undefined ? nextUrl : it.imageUrl,
+              }
+            : it
+        )
       );
       showNotification(`'${item.title}' 항목이 삭제(휴지통 보관)되었습니다.`);
     } catch (err: any) {
-      alert(`삭제 실패: ${err?.message}`);
+      setError(`삭제 실패: ${err?.message || '잠시 후 다시 시도해 주세요.'}`);
     }
   };
 
@@ -243,12 +410,21 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
     if (!restoreTargetItem) return;
     setIsRestoring(true);
     try {
-      await restorePortfolioItem(restoreTargetItem.id, restorePublishChoice);
+      const nextUrl = await restorePortfolioItem(
+        restoreTargetItem.id,
+        restorePublishChoice,
+        restoreTargetItem.imagePath
+      );
       const isNowPublished = restorePublishChoice === 'publish';
       setItems((prev) =>
         prev.map((it) =>
           it.id === restoreTargetItem.id
-            ? { ...it, is_deleted: false, is_published: isNowPublished }
+            ? {
+                ...it,
+                is_deleted: false,
+                is_published: isNowPublished,
+                imageUrl: nextUrl !== undefined ? nextUrl : it.imageUrl,
+              }
             : it
         )
       );
@@ -259,7 +435,7 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
       );
       setRestoreTargetItem(null);
     } catch (err: any) {
-      alert(`복구 실패: ${err?.message || '잠시 후 다시 시도해 주세요.'}`);
+      setError(`복구 실패: ${err?.message || '잠시 후 다시 시도해 주세요.'}`);
     } finally {
       setIsRestoring(false);
     }
@@ -652,22 +828,21 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
                     {/* Thumbnail Preview */}
                     <td className="py-3.5 px-4 align-middle">
                       <div className="w-14 h-14 rounded-lg overflow-hidden bg-[#F7F4FF] border border-[#E8E3F0] flex items-center justify-center relative shrink-0">
-                        {item.imageUrl ? (
-                          <img
+                        {item.imageUrl && !failedThumbIds[item.id] ? (
+                          <AdminPortfolioImage
                             src={item.imageUrl}
                             alt={item.title}
                             className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLElement).style.display = 'none';
-                              const fallback = e.currentTarget.parentElement?.querySelector('.thumb-fallback') as HTMLElement;
-                              if (fallback) fallback.style.display = 'flex';
-                            }}
+                            onErrorFallback={() =>
+                              setFailedThumbIds((prev) => ({ ...prev, [item.id]: true }))
+                            }
                           />
-                        ) : null}
-                        <div className={`thumb-fallback w-full h-full flex flex-col items-center justify-center text-[#B8A1F7] ${item.imageUrl ? 'hidden' : 'flex'}`}>
-                          <ImageIcon className="w-5 h-5" />
-                          <span className="text-[9px] font-mono text-[#777180] mt-0.5">SAMPLE</span>
-                        </div>
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center text-[#B8A1F7]">
+                            <ImageIcon className="w-5 h-5" />
+                            <span className="text-[9px] font-mono text-[#777180] mt-0.5">SAMPLE</span>
+                          </div>
+                        )}
                       </div>
                     </td>
 
@@ -684,13 +859,13 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
                             기본 필드 누락 (수정 시 표준화)
                           </span>
                         )}
-                        {item.imageUrl && (
+                        {item.imageUrl && item.is_published && !item.is_deleted && (
                           <a
                             href={item.imageUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-[#8B6CF6] hover:text-[#7854f3]"
-                            title="원본 사진 URL 열기"
+                            title="공개된 사진 URL 열기"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
@@ -807,7 +982,7 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
       {isModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => !isSubmitting && setIsModalOpen(false)}
+          onClick={handleCloseModal}
         >
           <div
             className="bg-white rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl border border-[#E8E3F0] my-8 animate-in zoom-in-95 duration-200"
@@ -824,16 +999,29 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
                 </h3>
               </div>
               <button
-                onClick={() => !isSubmitting && setIsModalOpen(false)}
+                type="button"
+                onClick={handleCloseModal}
                 disabled={isSubmitting}
-                className="p-1.5 text-[#777180] hover:text-[#292532] hover:bg-white rounded-lg transition-colors"
+                className="p-1.5 text-[#777180] hover:text-[#292532] hover:bg-white rounded-lg transition-colors disabled:opacity-40"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Modal Body Form */}
-            <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 text-xs">
+            <form onSubmit={handleSubmit} noValidate className="p-5 sm:p-6 space-y-4 text-xs">
+              {modalError && (
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="leading-relaxed space-y-1 min-w-0">
+                    <span className="font-bold block">
+                      저장 또는 업로드 실패{modalErrorStage ? ` — ${modalErrorStage}` : ''}
+                    </span>
+                    <span className="block break-words">{modalError}</span>
+                  </div>
+                </div>
+              )}
+
               {form.id && items.find((i) => i.id === form.id)?.isLegacyDocument && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -936,59 +1124,121 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
                 </div>
               </div>
 
-              {/* Image URL Input (Direct URL input per requirements) */}
+              {/* Photo Attachment Input (JPG, PNG, WebP · 1 file) */}
               <div>
-                <label className="block font-semibold text-[#514078] mb-1">
-                  사진 이미지 URL <span className="text-[#777180] font-normal">(직접 URL 입력 방식)</span>
+                <label className="block font-semibold text-[#514078] mb-1.5">
+                  사진 첨부 <span className="text-[#777180] font-normal">(JPG, PNG, WebP · 최대 5MB · 1장)</span>
                 </label>
-                <div className="flex gap-2">
-                  <input
-                    type="url"
-                    value={form.imageUrl}
-                    onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                    placeholder="https://images.unsplash.com/... 또는 외부 이미지 링크"
-                    className="flex-1 px-3.5 py-2.5 bg-[#FAF9FC] border border-[#E8E3F0] rounded-xl text-xs text-[#292532] focus:outline-none focus:border-[#8B6CF6] focus:bg-white transition-colors font-mono"
-                  />
-                  {form.imageUrl && (
-                    <a
-                      href={form.imageUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-2.5 rounded-xl bg-[#F7F4FF] border border-[#E8E3F0] text-[#514078] hover:text-[#8B6CF6] flex items-center justify-center shrink-0"
-                      title="입력한 URL 새 탭에서 열기"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
-                  )}
-                </div>
-                <p className="text-[11px] text-[#777180] mt-1 leading-relaxed">
-                  * 1차 구현에서는 이미지 URL을 직접 입력합니다. 비워두면 기존 스튜디오 벡터 그래픽이 샘플로 자동 표기됩니다.
-                </p>
 
-                {/* Instant Live Preview of Image URL */}
-                {form.imageUrl && (
-                  <div className="mt-2.5 p-2 bg-[#FAF9FC] rounded-xl border border-[#E8E3F0] flex items-center gap-3">
-                    <div className="w-16 h-16 rounded-lg overflow-hidden bg-slate-200 shrink-0 border border-slate-300">
-                      <img
-                        src={form.imageUrl}
-                        alt="Preview"
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLElement).style.display = 'none';
-                          const err = e.currentTarget.parentElement?.querySelector('.prev-err') as HTMLElement;
-                          if (err) err.style.display = 'flex';
-                        }}
-                      />
-                      <div className="prev-err hidden w-full h-full items-center justify-center bg-rose-50 text-rose-600 text-[10px] text-center p-1">
-                        잘못된 URL
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  onChange={handleFileChange}
+                  disabled={isSubmitting}
+                  className="hidden"
+                />
+
+                {selectedFile && localPreviewUrl ? (
+                  <div className="p-3 bg-[#F7F4FF]/70 rounded-xl border border-[#B8A1F7]/50 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-20 h-20 rounded-xl overflow-hidden bg-white shrink-0 border border-[#E8E3F0]">
+                        <img
+                          src={localPreviewUrl}
+                          alt="첨부 사진 미리보기"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#E9E1FF] text-[#514078] text-[10px] font-bold">
+                          새로 선택한 사진 (저장 시 업로드)
+                        </span>
+                        <div className="text-xs font-semibold text-[#292532] truncate">
+                          {selectedFile.name}
+                        </div>
+                        <div className="text-[11px] font-mono text-[#777180]">
+                          {formatFileSize(selectedFile.size)}
+                        </div>
                       </div>
                     </div>
-                    <div className="text-[11px] text-[#514078] leading-tight">
-                      <span className="font-semibold block text-[#292532] mb-0.5">이미지 미리보기</span>
-                      위 썸네일에 사진이 정상 표시되면 올바른 링크입니다.
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#E8E3F0]">
+                      <button
+                        type="button"
+                        onClick={handleTriggerFileSelect}
+                        disabled={isSubmitting}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-[#FAF9FC] text-[#514078] border border-[#E8E3F0] text-xs font-semibold transition-colors disabled:opacity-50"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 text-[#8B6CF6]" />
+                        <span>사진 변경</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCancelFileSelection}
+                        disabled={isSubmitting}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-colors disabled:opacity-50"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>선택 취소</span>
+                      </button>
                     </div>
                   </div>
+                ) : form.imageUrl ? (
+                  <div className="p-3 bg-[#FAF9FC] rounded-xl border border-[#E8E3F0] space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-20 h-20 rounded-xl overflow-hidden bg-white shrink-0 border border-[#E8E3F0] flex items-center justify-center">
+                        <AdminPortfolioImage
+                          src={form.imageUrl}
+                          alt={form.title || '현재 등록된 사진'}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                          현재 등록된 사진
+                        </span>
+                        <p className="text-[11px] text-[#514078] leading-relaxed">
+                          새 파일을 선택하지 않으면 기존 사진이 그대로 유지됩니다.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#E8E3F0]">
+                      <button
+                        type="button"
+                        onClick={handleTriggerFileSelect}
+                        disabled={isSubmitting}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-[#F7F4FF] text-[#514078] border border-[#E8E3F0] text-xs font-semibold transition-colors disabled:opacity-50"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 text-[#8B6CF6]" />
+                        <span>사진 변경</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleTriggerFileSelect}
+                    disabled={isSubmitting}
+                    className="w-full p-5 rounded-xl border-2 border-dashed border-[#B8A1F7]/60 bg-[#FAF9FC] hover:bg-[#F7F4FF] hover:border-[#8B6CF6] transition-colors flex flex-col items-center justify-center gap-2 text-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#E9E1FF] text-[#8B6CF6] flex items-center justify-center">
+                      <Upload className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-[#292532]">
+                        사진 파일 선택 (PC · 휴대폰)
+                      </div>
+                      <div className="text-[11px] text-[#777180] mt-0.5">
+                        JPG, PNG, WebP 파일 1장 선택 가능 (최대 5MB)
+                      </div>
+                    </div>
+                  </button>
                 )}
+
+                <p className="text-[11px] text-[#777180] mt-1.5 leading-relaxed">
+                  * 등록 또는 수정 버튼을 누르면 선택한 사진이 Firebase Storage에 안전하게 업로드됩니다. 비워두면 기존 스튜디오 벡터 그래픽이 샘플로 표시됩니다.
+                </p>
               </div>
 
               {/* Description */}
@@ -1013,6 +1263,7 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
                     type="checkbox"
                     checked={form.is_published}
                     onChange={(e) => setForm({ ...form, is_published: e.target.checked })}
+                    disabled={isSubmitting}
                     className="w-4 h-4 rounded text-[#8B6CF6] border-[#E8E3F0] focus:ring-[#8B6CF6]"
                   />
                   <div>
@@ -1020,7 +1271,7 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
                       저장 즉시 방문자 화면에 공개 (is_published: true)
                     </span>
                     <p className="text-[11px] text-[#777180]">
-                      체크 해제 시 비공개(임시 저장) 상태로 등록되며 방문자에게 노출되지 않습니다.
+                      체크 해제 시 비공개(임시 저장) 상태로 등록되며 사진과 글 모두 방문자에게 노출되지 않습니다.
                     </p>
                   </div>
                 </label>
@@ -1030,21 +1281,21 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
               <div className="pt-4 flex items-center justify-end gap-2 border-t border-[#E8E3F0]">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={handleCloseModal}
                   disabled={isSubmitting}
-                  className="px-4 py-2.5 rounded-xl border border-[#E8E3F0] text-[#777180] hover:text-[#292532] hover:bg-[#FAF9FC] font-semibold transition-colors"
+                  className="px-4 py-2.5 rounded-xl border border-[#E8E3F0] text-[#777180] hover:text-[#292532] hover:bg-[#FAF9FC] font-semibold transition-colors disabled:opacity-50"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#8B6CF6] hover:bg-[#7854f3] active:bg-[#6842e4] text-white font-bold transition-colors shadow-sm disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#8B6CF6] hover:bg-[#7854f3] active:bg-[#6842e4] text-white font-bold transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isSubmitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>저장 중...</span>
+                      <span>{uploadStepText}</span>
                     </>
                   ) : (
                     <span>{form.id ? '수정 내용 저장' : '새 작업 사례 등록'}</span>

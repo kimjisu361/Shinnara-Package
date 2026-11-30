@@ -6,14 +6,14 @@ import {
   Phone,
   MessageCircle,
   Mail,
-  FileSpreadsheet,
   CheckCircle2,
   Copy,
   Check,
   AlertCircle,
   UploadCloud,
   FileCheck,
-  Loader2
+  Loader2,
+  X
 } from 'lucide-react';
 
 // Helper to format quantity with thousand commas if it contains 4+ digit numbers
@@ -78,15 +78,11 @@ ${data.additionalRequests.trim() || '미입력 (별도 특이사항 없음)'}
 };
 
 interface QuoteViewProps {
-  onOpenGoogleSitesGuide: () => void;
   kakaoChannelUrl?: string;
-  onOpenKakaoConfig?: () => void;
 }
 
 export const QuoteView: React.FC<QuoteViewProps> = ({
-  onOpenGoogleSitesGuide,
   kakaoChannelUrl,
-  onOpenKakaoConfig,
 }) => {
   const [formData, setFormData] = useState<QuoteFormData>({
     companyName: '',
@@ -225,8 +221,19 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
     }
   };
 
+  const errorBannerRef = React.useRef<HTMLDivElement>(null);
+
+  const handleClearFile = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedFile(null);
+    setSelectedFileName('');
+    setFormData(prev => ({ ...prev, fileNote: '' }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMessage('');
 
     if (!formData.companyName.trim()) {
@@ -320,9 +327,13 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
       window.scrollTo({ top: 300, behavior: 'smooth' });
     } catch (err) {
       console.error('Netlify submission failed:', err);
+      setIsSubmitted(false);
       setErrorMessage(
-        '견적 접수 중 네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주시거나 카카오톡(1:1 채팅) 또는 대표전화(010-4591-0334)로 직접 문의해 주시기 바랍니다.'
+        '견적 접수 전송에 실패했습니다. 입력하신 내용과 첨부 파일은 그대로 유지되어 있으니 잠시 후 다시 시도하시거나, 카카오톡 상담 또는 대표전화(010-4591-0334)로 문의해 주세요.'
       );
+      setTimeout(() => {
+        errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 50);
     } finally {
       setIsSubmitting(false);
     }
@@ -355,18 +366,15 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
           </p>
         </div>
 
-        {/* Contact Channels Grid (Explicitly labeled as editable placeholders) */}
+        {/* Contact Channels Grid */}
         <div className="mb-14">
           <div className="flex items-center justify-between mb-4">
             <span className="text-xs font-mono font-bold text-[#777180] uppercase tracking-wider">
               INQUIRY CHANNELS · 상담 접수 창구
             </span>
-            <span className="text-[11px] text-[#8B6CF6] bg-[#F7F4FF] px-2 py-0.5 rounded border border-[#E8E3F0]">
-              운영 정보 교체 영역
-            </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Phone */}
             <div className="p-5 rounded-xl bg-[#F7F4FF] border border-[#E8E3F0] flex flex-col justify-between">
               <div>
@@ -548,30 +556,6 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                 </span>
               </button>
             </div>
-
-            {/* Google Forms Connection */}
-            <div className="p-5 rounded-xl bg-[#F7F4FF] border border-[#E8E3F0] flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2 text-[#8B6CF6]">
-                    <FileSpreadsheet className="w-4 h-4" />
-                    <span className="text-xs font-bold text-[#292532]">{CONTACT_CHANNELS.googleForm.label}</span>
-                  </div>
-                  <span className="text-[10px] font-mono text-slate-400">연동형</span>
-                </div>
-                <div className="text-xs text-[#514078] leading-tight mb-2">
-                  {CONTACT_CHANNELS.googleForm.note}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenGoogleSitesGuide}
-                className="mt-3 pt-3 border-t border-[#E8E3F0] text-[11px] text-[#8B6CF6] font-semibold text-left hover:underline flex items-center justify-between"
-              >
-                <span>연동 가이드 확인</span>
-                <span>↗</span>
-              </button>
-            </div>
           </div>
         </div>
 
@@ -637,6 +621,7 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
               method="POST"
               data-netlify="true"
               data-netlify-honeypot="bot-field"
+              encType="multipart/form-data"
               onSubmit={handleSubmit}
               className="space-y-8"
             >
@@ -649,9 +634,13 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                 </label>
               </div>
               {errorMessage && (
-                <div className="p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{errorMessage}</span>
+                <div
+                  ref={errorBannerRef}
+                  role="alert"
+                  className="p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{errorMessage}</span>
                 </div>
               )}
 
@@ -830,9 +819,19 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                       accept="image/*,.pdf,.zip"
                     />
                     {selectedFileName ? (
-                      <div className="flex items-center gap-2 text-xs font-semibold text-[#514078]">
-                        <FileCheck className="w-5 h-5 text-emerald-600" />
-                        <span>선택된 파일: {selectedFileName}</span>
+                      <div className="flex items-center justify-between gap-3 w-full max-w-md text-xs font-semibold text-[#514078]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+                          <span className="truncate">선택된 파일: {selectedFileName}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleClearFile}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E8E3F0] text-[11px] text-rose-600 hover:bg-rose-50 shrink-0"
+                        >
+                          <X className="w-3 h-3" />
+                          <span>해제</span>
+                        </button>
                       </div>
                     ) : (
                       <div className="flex flex-col items-center gap-1 text-center">

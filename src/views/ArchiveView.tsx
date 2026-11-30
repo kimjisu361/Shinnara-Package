@@ -3,7 +3,7 @@ import { ARCHIVE_SAMPLES } from '../data/content';
 import { ArchiveItem, PageTab } from '../types';
 import { Maximize2, X, ArrowUpRight, Info, PackageSearch, AlertCircle, RefreshCw } from 'lucide-react';
 import { BrandVisualGraphic } from '../components/BrandVisualGraphic';
-import { fetchPublicPortfolio, mapPortfolioToArchiveItem } from '../lib/portfolioService';
+import { fetchPublicPortfolioDetailed, mapPortfolioToArchiveItem } from '../lib/portfolioService';
 
 interface ArchiveViewProps {
   onNavigate: (tab: PageTab) => void;
@@ -18,28 +18,25 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
   const [activeModalItem, setActiveModalItem] = useState<ArchiveItem | null>(null);
 
   // Fetch published & non-deleted portfolio items with rigorous distinction:
-  // - []  => Genuine empty: Query succeeded, 0 published items. Show empty state, NOT static samples.
-  // - null => Query failure/unconfigured Firebase: Fallback mode with clear system notice & sample tags.
-  // - [...] => Published items: Display real portfolio cases.
+  // - status: 'ok', []  => Genuine empty: Query succeeded, 0 published items. Show empty state.
+  // - status: 'error'   => Query failure: Fallback mode with explicit '포장 규격 예시' notice.
+  // - status: 'ok', [..] => Published items: Display only published & non-deleted items.
   useEffect(() => {
     let isMounted = true;
 
     const loadItems = async () => {
       try {
-        const publicDocs = await fetchPublicPortfolio();
+        const result = await fetchPublicPortfolioDetailed();
         if (!isMounted) return;
 
-        if (publicDocs === null) {
-          // Failure or unconfigured state: Fallback with clear disclaimer
+        if (result.status === 'error') {
           setItems(ARCHIVE_SAMPLES);
           setStatus('fallback');
-        } else if (publicDocs.length === 0) {
-          // Normal successful query but 0 published items: Genuine empty state
+        } else if (result.items.length === 0) {
           setItems([]);
           setStatus('empty');
         } else {
-          // Successful query with published items
-          setItems(publicDocs.map(mapPortfolioToArchiveItem));
+          setItems(result.items.map(mapPortfolioToArchiveItem));
           setStatus('published');
         }
       } catch {
@@ -133,19 +130,19 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
           </div>
         )}
 
-        {/* State: Fallback Notice (Query failed / Firebase not configured) */}
+        {/* State: Fallback Notice (Query failed) */}
         {status === 'fallback' && (
           <div className="mb-10 p-5 bg-amber-50/90 rounded-xl border border-amber-200 flex items-start gap-3.5 text-amber-900 shadow-xs">
             <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-xs sm:text-sm leading-relaxed">
               <div className="font-bold text-amber-950 mb-1 flex flex-wrap items-center gap-2">
-                <span>포트폴리오 시스템 연결 및 사양 예시 안내</span>
+                <span>포장 규격 예시 안내 (작업 사례 일시 조회 실패)</span>
                 <span className="text-[10px] font-mono font-medium px-2 py-0.5 bg-amber-100 text-amber-800 rounded border border-amber-300">
-                  REFERENCE SAMPLES
+                  포장 규격 예시
                 </span>
               </div>
               <p className="text-amber-800">
-                현재 작업 사례 조회 서버를 연결 중이거나 점검 중입니다. 실제 사례가 없는 것이 아니며, 방문 고객님의 포장 사양 이해를 돕기 위해 아래에는 <span className="font-semibold underline underline-offset-2">신나라패키지의 대표적인 제작 규격 예시 데이터(스튜디오 샘플)</span>를 표시하고 있습니다.
+                현재 공개 작업 사례를 불러오지 못해 임시로 <span className="font-semibold underline underline-offset-2">포장 규격 예시(참고용 샘플)</span>를 표시하고 있습니다. 잠시 후 다시 확인하시거나 견적 문의를 통해 실제 작업 상담을 받아보실 수 있습니다.
               </p>
             </div>
           </div>
@@ -230,6 +227,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
                             type={getVisualType(item.category)}
                             className="w-full h-full"
                             alt={item.title}
+                            badgeLabel={isFallbackSample ? '포장 규격 예시' : 'ARCHIVE'}
                           />
                         </div>
 
@@ -244,7 +242,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
                           }`}
                         >
                           {isFallbackSample
-                            ? '제작 규격 예시 (참고용)'
+                            ? '포장 규격 예시'
                             : item.imageUrl
                             ? '작업 사진'
                             : '등록 작업 사례'}
@@ -316,7 +314,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
                     </span>
                     {status === 'fallback' ? (
                       <span className="text-[10px] font-mono font-medium px-2 py-0.2 bg-amber-100 text-amber-800 rounded border border-amber-300">
-                        예시 규격 샘플
+                        포장 규격 예시
                       </span>
                     ) : (
                       <span className="text-[10px] font-mono font-medium px-2 py-0.2 bg-[#F7F4FF] text-[#514078] rounded border border-[#E8E3F0]">
@@ -348,6 +346,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
                     type={getVisualType(activeModalItem.category)}
                     className="w-full h-full"
                     alt={activeModalItem.title}
+                    badgeLabel={status === 'fallback' ? '포장 규격 예시' : 'ARCHIVE'}
                   />
                 )}
                 <div
@@ -360,7 +359,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
                   }`}
                 >
                   {status === 'fallback'
-                    ? '※ 제작 규격 안내용 스튜디오 샘플 (Reference)'
+                    ? '포장 규격 예시 (참고용)'
                     : activeModalItem.imageUrl
                     ? '실제 작업 포장 사진'
                     : '신나라패키지 등록 작업 사례'}
@@ -388,7 +387,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
 
                 {status === 'fallback' && (
                   <div className="text-xs text-amber-800 bg-amber-50 p-3 rounded-lg border border-amber-200">
-                    ※ 본 사양은 실제 고객 납품 사례가 아닌, 신나라패키지의 대표적인 포장 규격 및 방식을 안내하기 위한 예시 데이터(Sample)입니다.
+                    ※ 본 항목은 실제 고객 납품 사례가 아닌, 신나라패키지의 대표적인 포장 방식 이해를 돕기 위한 <strong>포장 규격 예시</strong>입니다.
                   </div>
                 )}
 

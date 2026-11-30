@@ -5,13 +5,15 @@ interface BrandVisualGraphicProps {
   className?: string;
   customSrc?: string;
   alt?: string;
+  badgeLabel?: string;
 }
 
 export const BrandVisualGraphic: React.FC<BrandVisualGraphicProps> = ({
   type,
   className = '',
   customSrc,
-  alt = '신나라패키지 포장 샘플'
+  alt = '신나라패키지 포장 샘플',
+  badgeLabel,
 }) => {
   // If user provided custom image (via asset manager or upload)
   if (customSrc) {
@@ -23,8 +25,8 @@ export const BrandVisualGraphic: React.FC<BrandVisualGraphicProps> = ({
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
         />
-        <div className="absolute top-3 left-3 bg-white/90 backdrop-blur-md px-2.5 py-1 text-[11px] font-medium tracking-wide text-[#514078] border border-[#E8E3F0]">
-          CUSTOM IMAGE
+        <div className="absolute top-3 left-3 bg-white/90 backdrop-blur-md px-2.5 py-1 text-[11px] font-medium tracking-wide text-[#514078] border border-[#E8E3F0] rounded">
+          {badgeLabel || (type === 'hero' ? '인천 부평 포장 스튜디오 · 대표 작업 사진' : '실제 작업 사진')}
         </div>
       </div>
     );
@@ -95,7 +97,7 @@ export const BrandVisualGraphic: React.FC<BrandVisualGraphicProps> = ({
           {/* Bottom Tool Strip */}
           <div className="flex items-center justify-between text-[11px] text-[#777180] pt-4 border-t border-[#E8E3F0]/80">
             <span>PREMIUM SLEEVES · 1:1 INSPECTION</span>
-            <span>SEOUL STUDIO</span>
+            <span>인천 부평 포장 스튜디오</span>
           </div>
         </div>
       )}
@@ -104,7 +106,7 @@ export const BrandVisualGraphic: React.FC<BrandVisualGraphicProps> = ({
         <div className="w-full h-full p-6 flex flex-col justify-between relative">
           <div className="flex justify-between items-center text-[10px] text-[#777180]">
             <span className="font-mono">PHOTOCARD PACKING</span>
-            <span className="text-[#8B6CF6] bg-[#E9E1FF] px-1.5 py-0.5 rounded text-[9px]">SAMPLE</span>
+            <span className="text-[#8B6CF6] bg-[#E9E1FF] px-1.5 py-0.5 rounded text-[9px]">{badgeLabel || 'SAMPLE'}</span>
           </div>
           <div className="my-auto flex justify-center items-center gap-3 py-4">
             <div className="w-24 h-36 bg-white border border-[#B8A1F7]/50 rounded shadow-md p-2 flex flex-col justify-between rotate-[-4deg]">
@@ -131,7 +133,7 @@ export const BrandVisualGraphic: React.FC<BrandVisualGraphicProps> = ({
         <div className="w-full h-full p-6 flex flex-col justify-between relative">
           <div className="flex justify-between items-center text-[10px] text-[#777180]">
             <span className="font-mono">OPP & SLEEVE</span>
-            <span className="text-[#8B6CF6] bg-[#E9E1FF] px-1.5 py-0.5 rounded text-[9px]">SAMPLE</span>
+            <span className="text-[#8B6CF6] bg-[#E9E1FF] px-1.5 py-0.5 rounded text-[9px]">{badgeLabel || 'SAMPLE'}</span>
           </div>
           <div className="my-auto flex flex-col items-center justify-center py-4">
             <div className="relative w-40 h-28 bg-white/80 border border-[#8B6CF6]/30 shadow-md p-3 flex flex-col justify-between">
@@ -158,7 +160,7 @@ export const BrandVisualGraphic: React.FC<BrandVisualGraphicProps> = ({
         <div className="w-full h-full p-6 flex flex-col justify-between relative">
           <div className="flex justify-between items-center text-[10px] text-[#777180]">
             <span className="font-mono">SPECIAL BENEFITS</span>
-            <span className="text-[#8B6CF6] bg-[#E9E1FF] px-1.5 py-0.5 rounded text-[9px]">SAMPLE</span>
+            <span className="text-[#8B6CF6] bg-[#E9E1FF] px-1.5 py-0.5 rounded text-[9px]">{badgeLabel || 'SAMPLE'}</span>
           </div>
           <div className="my-auto flex justify-center items-center py-4">
             <div className="w-48 h-32 bg-[#B8A1F7]/30 border border-[#8B6CF6]/40 shadow-md rounded p-3 flex flex-col justify-between relative">
@@ -187,7 +189,7 @@ export const BrandVisualGraphic: React.FC<BrandVisualGraphicProps> = ({
         <div className="w-full h-full p-6 flex flex-col justify-between relative">
           <div className="flex justify-between items-center text-[10px] text-[#777180]">
             <span className="font-mono">GOODS SET PACKING</span>
-            <span className="text-[#8B6CF6] bg-[#E9E1FF] px-1.5 py-0.5 rounded text-[9px]">SAMPLE</span>
+            <span className="text-[#8B6CF6] bg-[#E9E1FF] px-1.5 py-0.5 rounded text-[9px]">{badgeLabel || 'SAMPLE'}</span>
           </div>
           <div className="my-auto flex justify-center items-center py-4">
             <div className="w-52 h-32 bg-white border-2 border-[#E8E3F0] shadow-md p-3 grid grid-cols-3 gap-2 rounded">

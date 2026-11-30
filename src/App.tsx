@@ -90,7 +90,6 @@ export default function App() {
         currentTab={currentTab}
         onSelectTab={handleNavigate}
         customAssets={customAssets}
-        onOpenAssetManager={() => setIsAssetModalOpen(true)}
       />
 
       {/* Main View Router */}
@@ -128,28 +127,28 @@ export default function App() {
 
         {currentTab === 'quote' && (
           <QuoteView
-            onOpenGoogleSitesGuide={() => setIsGoogleSitesModalOpen(true)}
             kakaoChannelUrl={customAssets.kakaoChannelUrl}
-            onOpenKakaoConfig={() => setIsKakaoModalOpen(true)}
           />
         )}
 
         {currentTab === 'admin' && (
-          <AdminView onNavigate={handleNavigate} />
+          <AdminView
+            onNavigate={handleNavigate}
+            onOpenAssetManager={() => setIsAssetModalOpen(true)}
+            onOpenKakaoConfig={() => setIsKakaoModalOpen(true)}
+            onOpenGoogleSitesGuide={() => setIsGoogleSitesModalOpen(true)}
+          />
         )}
       </main>
 
       {/* Footer */}
       <Footer
         onNavigate={handleNavigate}
-        onOpenGoogleSitesGuide={() => setIsGoogleSitesModalOpen(true)}
-        onOpenAssetManager={() => setIsAssetModalOpen(true)}
       />
 
       {/* Floating KakaoTalk 1:1 Consultation Button (Responsive PC & Mobile) */}
       <KakaoChatButton
         kakaoChannelUrl={customAssets.kakaoChannelUrl}
-        onOpenConfig={() => setIsKakaoModalOpen(true)}
       />
 
       {/* Modals */}

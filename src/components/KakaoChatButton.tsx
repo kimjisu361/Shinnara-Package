@@ -1,14 +1,11 @@
 import React from 'react';
-import { MessageCircle, Settings } from 'lucide-react';
 
 interface KakaoChatButtonProps {
   kakaoChannelUrl?: string;
-  onOpenConfig: () => void;
 }
 
 export const KakaoChatButton: React.FC<KakaoChatButtonProps> = ({
   kakaoChannelUrl = 'https://pf.kakao.com/_CXxcmX',
-  onOpenConfig,
 }) => {
   const targetUrl = (kakaoChannelUrl && kakaoChannelUrl.trim()) || 'https://pf.kakao.com/_CXxcmX';
 
@@ -26,7 +23,7 @@ export const KakaoChatButton: React.FC<KakaoChatButtonProps> = ({
           <button
             onClick={handleClick}
             className="flex items-center gap-2.5 px-4 py-3 bg-[#FEE500] hover:bg-[#fae100] active:bg-[#ebd300] text-[#191919] font-bold text-sm rounded-full shadow-lg shadow-purple-950/10 hover:shadow-xl hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 border border-[#e8d200] focus:outline-none focus:ring-2 focus:ring-[#8B6CF6]/50"
-            title={kakaoChannelUrl ? "카카오톡 1:1 상담하기" : "카카오톡 채널 URL 설정하기"}
+            title="카카오톡 1:1 상담하기"
             aria-label="카카오톡 상담하기"
           >
             {/* Kakao Speech Bubble Icon */}
@@ -39,19 +36,6 @@ export const KakaoChatButton: React.FC<KakaoChatButtonProps> = ({
 
             {/* Pulsing indicator to show it's active */}
             <span className="w-2 h-2 rounded-full bg-[#8B6CF6] shrink-0" />
-          </button>
-
-          {/* Quick Settings trigger button to edit URL */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenConfig();
-            }}
-            className="ml-1.5 p-2 bg-white/90 hover:bg-white text-[#777180] hover:text-[#514078] rounded-full shadow-md border border-[#E8E3F0] transition-transform duration-200 hover:scale-110 focus:outline-none"
-            title="카카오톡 채널 링크 설정/변경"
-            aria-label="카카오톡 채널 설정"
-          >
-            <Settings className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

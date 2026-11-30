@@ -57,6 +57,7 @@ export interface PortfolioItem {
   packMethod: string;
   description: string;
   imageUrl?: string;
+  imagePath?: string;
   order: number;
   is_published: boolean;
   is_deleted: boolean;

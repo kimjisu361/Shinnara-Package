@@ -3,6 +3,27 @@
   publish = "dist"
   functions = "netlify/functions"
 
+[build.environment]
+  SECRETS_SCAN_OMIT_KEYS = "VITE_FIREBASE_API_KEY,VITE_FIREBASE_AUTH_DOMAIN,VITE_FIREBASE_PROJECT_ID,VITE_FIREBASE_STORAGE_BUCKET,VITE_FIREBASE_MESSAGING_SENDER_ID,VITE_FIREBASE_APP_ID,VITE_ADMIN_ALLOWED_EMAIL"
+
+[[redirects]]
+  from = "/api/admin/verify"
+  to = "/.netlify/functions/verify-admin"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/admin/upload"
+  to = "/.netlify/functions/upload-portfolio-image"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/admin/portfolio/image-visibility"
+  to = "/.netlify/functions/portfolio-image-visibility"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

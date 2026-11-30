@@ -1,18 +1,14 @@
 import React, { useState } from 'react';
 import { PageTab } from '../types';
 import { BRAND_INFO } from '../data/content';
-import { MapPin, Copy, Check, Navigation, ExternalLink, Lock } from 'lucide-react';
+import { MapPin, Copy, Check, Navigation, Lock } from 'lucide-react';
 
 interface FooterProps {
   onNavigate: (tab: PageTab) => void;
-  onOpenGoogleSitesGuide: () => void;
-  onOpenAssetManager: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({
   onNavigate,
-  onOpenGoogleSitesGuide,
-  onOpenAssetManager,
 }) => {
   const [copiedAddress, setCopiedAddress] = useState(false);
 
@@ -159,10 +155,10 @@ export const Footer: React.FC<FooterProps> = ({
             </ul>
           </div>
 
-          {/* Col 3: Studio Operations & Guides (4 cols) */}
+          {/* Col 3: Studio Operations & Admin Link (4 cols) */}
           <div className="md:col-span-4 space-y-3">
             <div className="text-xs font-mono font-bold text-[#292532] uppercase tracking-wider mb-2">
-              STUDIO & INTEGRATION
+              STUDIO GUIDE
             </div>
             <p className="text-xs leading-relaxed text-[#777180]">
               신나라패키지는 인천테크노밸리 U1 센터 스튜디오에서 대량 포토카드 및 굿즈 세트를 정성껏 포장합니다. 화물 하역 및 방문 상담은 사전 예약제로 진행됩니다.
@@ -170,16 +166,10 @@ export const Footer: React.FC<FooterProps> = ({
 
             <div className="pt-2 flex flex-col sm:flex-row gap-2">
               <button
-                onClick={onOpenGoogleSitesGuide}
-                className="px-3 py-2 bg-[#F7F4FF] hover:bg-[#E9E1FF] text-[#514078] rounded border border-[#E8E3F0] text-[11px] font-medium text-left transition-colors"
+                onClick={() => onNavigate('quote')}
+                className="px-3 py-2 bg-[#8B6CF6] hover:bg-[#7854f3] text-white rounded text-[11px] font-semibold text-left transition-colors"
               >
-                🌐 Google Sites 연동 안내서
-              </button>
-              <button
-                onClick={onOpenAssetManager}
-                className="px-3 py-2 bg-[#F7F4FF] hover:bg-[#E9E1FF] text-[#514078] rounded border border-[#E8E3F0] text-[11px] font-medium text-left transition-colors"
-              >
-                ⚙️ 로고 및 이미지 설정
+                견적 문의하기 ↗
               </button>
               <button
                 onClick={() => onNavigate('admin')}
