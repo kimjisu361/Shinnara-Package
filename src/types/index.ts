@@ -58,6 +58,9 @@ export interface PortfolioItem {
   description: string;
   imageUrl?: string;
   imagePath?: string;
+  cloudinaryPublicId?: string;
+  cloudinaryFormat?: string;
+  cloudinaryVersion?: number;
   order: number;
   is_published: boolean;
   is_deleted: boolean;

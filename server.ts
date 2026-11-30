@@ -6,7 +6,9 @@ import {
   verifyAdminToken,
   parseMultipartImageForm,
   detectAllowedImageFormat,
-  uploadPortfolioImageToStorage,
+  uploadPortfolioImageToCloudinary,
+  getPortfolioCloudinaryMeta,
+  fetchCloudinaryAuthenticatedImage,
   updatePortfolioImageVisibility,
   MAX_IMAGE_SIZE_BYTES,
 } from './netlify/functions/_shared/adminFirebase.ts';
@@ -93,14 +95,11 @@ async function handleUploadPortfolioImage(req: Request, res: Response): Promise<
       return;
     }
 
-    // 4. Upload to Firebase Storage
-    const uploadResult = await uploadPortfolioImageToStorage({
-      idToken: authResult.idToken,
+    // 4. Upload to Cloudinary (authenticated delivery type)
+    const uploadResult = await uploadPortfolioImageToCloudinary({
       portfolioId: parsed.portfolioId,
       buffer: parsed.fileBuffer,
-      mimeType: formatCheck.mimeType,
       ext: formatCheck.ext,
-      isPublished: parsed.isPublished,
     });
 
     if (!uploadResult.ok) {
@@ -114,7 +113,9 @@ async function handleUploadPortfolioImage(req: Request, res: Response): Promise<
     res.status(200).json({
       ok: true,
       imageUrl: uploadResult.imageUrl,
-      imagePath: uploadResult.imagePath,
+      cloudinaryPublicId: uploadResult.cloudinaryPublicId,
+      cloudinaryFormat: uploadResult.cloudinaryFormat,
+      cloudinaryVersion: uploadResult.cloudinaryVersion,
       mimeType: formatCheck.mimeType,
       size: parsed.fileBuffer.length,
     });
@@ -123,6 +124,62 @@ async function handleUploadPortfolioImage(req: Request, res: Response): Promise<
     res.status(500).json({
       ok: false,
       message: `이미지 업로드 처리 중 오류가 발생했습니다: ${errMessage}`,
+    });
+  }
+}
+
+async function handleGetPortfolioImage(req: Request, res: Response): Promise<void> {
+  try {
+    const portfolioId = typeof req.query.portfolioId === 'string' ? req.query.portfolioId : '';
+    const authHeader = req.headers.authorization;
+
+    let adminIdToken: string | undefined;
+    if (authHeader) {
+      const authResult = await verifyAdminToken(authHeader);
+      if (!authResult.ok) {
+        res.status(authResult.status).json({
+          ok: false,
+          message: authResult.message,
+        });
+        return;
+      }
+      adminIdToken = authResult.idToken;
+    }
+
+    const meta = await getPortfolioCloudinaryMeta({
+      portfolioId,
+      adminIdToken,
+    });
+    if (!meta.ok) {
+      res.status(meta.status).json({
+        ok: false,
+        message: meta.message,
+      });
+      return;
+    }
+
+    const fetched = await fetchCloudinaryAuthenticatedImage({
+      publicId: meta.publicId,
+      format: meta.format,
+    });
+    if (!fetched.ok) {
+      res.status(fetched.status).json({
+        ok: false,
+        message: fetched.message,
+      });
+      return;
+    }
+
+    res.setHeader('Content-Type', fetched.contentType);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).send(fetched.buffer);
+  } catch (error) {
+    const errMessage = error instanceof Error ? error.message : '알 수 없는 오류';
+    res.status(500).json({
+      ok: false,
+      message: `이미지를 불러오는 중 오류가 발생했습니다: ${errMessage}`,
     });
   }
 }
@@ -174,10 +231,16 @@ async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
 
-  // Ensure all /api/* responses explicitly declare JSON Content-Type and disable caching
+  // Disable caching on all /api/* routes (ensures private/public visibility switches take effect immediately)
   app.use('/api', (_req: Request, res: Response, next: express.NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+
+  // Explicitly declare JSON Content-Type for all /api/admin/* endpoints
+  app.use('/api/admin', (_req: Request, res: Response, next: express.NextFunction) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
     next();
   });
 
@@ -207,9 +270,18 @@ async function startServer(): Promise<void> {
     });
   });
 
-  // Admin portfolio image visibility sync route
+  // Legacy Firebase Storage visibility sync route (for pre-existing Storage items)
   app.post('/api/admin/portfolio/image-visibility', express.json(), handleImageVisibilitySync);
   app.all('/api/admin/portfolio/image-visibility', (_req: Request, res: Response) => {
+    res.status(405).json({
+      ok: false,
+      message: 'Method Not Allowed',
+    });
+  });
+
+  // Visibility-checked portfolio image serving endpoint (Cloudinary authenticated proxy)
+  app.get('/api/portfolio/image', handleGetPortfolioImage);
+  app.all('/api/portfolio/image', (_req: Request, res: Response) => {
     res.status(405).json({
       ok: false,
       message: 'Method Not Allowed',

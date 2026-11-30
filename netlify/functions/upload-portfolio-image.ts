@@ -2,7 +2,7 @@ import {
   verifyAdminToken,
   parseMultipartImageForm,
   detectAllowedImageFormat,
-  uploadPortfolioImageToStorage,
+  uploadPortfolioImageToCloudinary,
   MAX_IMAGE_SIZE_BYTES,
 } from './_shared/adminFirebase';
 
@@ -83,14 +83,11 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       };
     }
 
-    // 4. Upload to Firebase Storage
-    const uploadResult = await uploadPortfolioImageToStorage({
-      idToken: authResult.idToken,
+    // 4. Upload to Cloudinary (authenticated delivery type)
+    const uploadResult = await uploadPortfolioImageToCloudinary({
       portfolioId: parsed.portfolioId,
       buffer: parsed.fileBuffer,
-      mimeType: formatCheck.mimeType,
       ext: formatCheck.ext,
-      isPublished: parsed.isPublished,
     });
 
     if (!uploadResult.ok) {
@@ -107,7 +104,9 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       body: JSON.stringify({
         ok: true,
         imageUrl: uploadResult.imageUrl,
-        imagePath: uploadResult.imagePath,
+        cloudinaryPublicId: uploadResult.cloudinaryPublicId,
+        cloudinaryFormat: uploadResult.cloudinaryFormat,
+        cloudinaryVersion: uploadResult.cloudinaryVersion,
         mimeType: formatCheck.mimeType,
         size: parsed.fileBuffer.length,
       }),

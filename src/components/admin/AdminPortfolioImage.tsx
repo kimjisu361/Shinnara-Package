@@ -8,6 +8,11 @@ interface AdminPortfolioImageProps {
   onErrorFallback?: () => void;
 }
 
+const isPortfolioImageProxyUrl = (url: string): boolean => {
+  if (!url) return false;
+  return url.startsWith('/api/portfolio/image') || url.includes('/api/portfolio/image?');
+};
+
 const isPrivateFirebaseStorageUrl = (url: string): boolean => {
   if (!url) return false;
   return (
@@ -16,10 +21,13 @@ const isPrivateFirebaseStorageUrl = (url: string): boolean => {
   );
 };
 
+const requiresAuthenticatedFetch = (url: string): boolean =>
+  isPortfolioImageProxyUrl(url) || isPrivateFirebaseStorageUrl(url);
+
 /**
  * Renders portfolio images inside the admin UI.
- * For private Firebase Storage URLs (without a public download token),
- * fetches the image using the authenticated admin's Firebase ID Token so only admins can view private images.
+ * Fetches `/api/portfolio/image` (and legacy private Firebase Storage URLs)
+ * with the authenticated admin's Firebase ID Token so admins can preview private/deleted images.
  */
 export const AdminPortfolioImage: React.FC<AdminPortfolioImageProps> = ({
   src,
@@ -28,7 +36,7 @@ export const AdminPortfolioImage: React.FC<AdminPortfolioImageProps> = ({
   onErrorFallback,
 }) => {
   const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
-    isPrivateFirebaseStorageUrl(src) ? '' : src
+    requiresAuthenticatedFetch(src) ? '' : src
   );
   const [hasError, setHasError] = useState<boolean>(false);
 
@@ -40,7 +48,7 @@ export const AdminPortfolioImage: React.FC<AdminPortfolioImageProps> = ({
       return;
     }
 
-    if (!isPrivateFirebaseStorageUrl(src)) {
+    if (!requiresAuthenticatedFetch(src)) {
       setResolvedSrc(src);
       return;
     }
@@ -54,9 +62,12 @@ export const AdminPortfolioImage: React.FC<AdminPortfolioImageProps> = ({
         if (!token) {
           throw new Error('Missing admin auth token');
         }
+
+        const isProxy = isPortfolioImageProxyUrl(src);
         const res = await fetch(src, {
+          credentials: isProxy ? 'same-origin' : 'omit',
           headers: {
-            Authorization: `Firebase ${token}`,
+            Authorization: isProxy ? `Bearer ${token}` : `Firebase ${token}`,
           },
         });
         if (!res.ok) {

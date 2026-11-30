@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { v2 as cloudinary } from 'cloudinary';
 
 export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 
@@ -19,10 +20,6 @@ interface IdentityToolkitLookupResponse {
 }
 
 interface StorageObjectResponse {
-  name?: string;
-  bucket?: string;
-  contentType?: string;
-  size?: string;
   downloadTokens?: string;
   error?: {
     code?: number;
@@ -79,6 +76,28 @@ export function getAllowedAdminEmail(): string {
   )
     .toLowerCase()
     .trim();
+}
+
+export function getCloudinaryConfig():
+  | { ok: true; cloudName: string; apiKey: string; apiSecret: string }
+  | { ok: false; message: string } {
+  const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+  const apiKey = (process.env.CLOUDINARY_API_KEY || '').trim();
+  const apiSecret = (process.env.CLOUDINARY_API_SECRET || '').trim();
+
+  const missing: string[] = [];
+  if (!cloudName) missing.push('CLOUDINARY_CLOUD_NAME');
+  if (!apiKey) missing.push('CLOUDINARY_API_KEY');
+  if (!apiSecret) missing.push('CLOUDINARY_API_SECRET');
+
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      message: `서버 환경변수(${missing.join(', ')})가 설정되지 않았습니다.`,
+    };
+  }
+
+  return { ok: true, cloudName, apiKey, apiSecret };
 }
 
 /**
@@ -286,6 +305,23 @@ export function sanitizePortfolioId(rawId: string | undefined): string | null {
   return trimmed;
 }
 
+export function sanitizeCloudinaryPublicId(rawPublicId: string | undefined, expectedPortfolioId?: string): string | null {
+  const trimmed = (rawPublicId || '').trim();
+  if (!trimmed || trimmed.includes('..') || trimmed.includes('\\')) return null;
+
+  if (expectedPortfolioId) {
+    const expectedPrefix = `shinnara-package/portfolio/${expectedPortfolioId}/`;
+    if (!trimmed.startsWith(expectedPrefix)) {
+      return null;
+    }
+  }
+
+  if (!/^shinnara-package\/portfolio\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9_-]{1,160}$/.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 export function sanitizeStorageObjectPath(rawPath: string | undefined): string | null {
   const trimmed = (rawPath || '').trim();
   if (!trimmed.startsWith('portfolio/')) return null;
@@ -296,164 +332,320 @@ export function sanitizeStorageObjectPath(rawPath: string | undefined): string |
   return trimmed;
 }
 
-function buildFirebaseStorageUrl(bucket: string, objectPath: string, token?: string): string {
-  const baseUrl = `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}?alt=media`;
-  if (token) {
-    return `${baseUrl}&token=${encodeURIComponent(token)}`;
-  }
-  return baseUrl;
-}
-
-async function patchStorageDownloadToken(
-  bucket: string,
-  objectPath: string,
-  idToken: string,
-  downloadToken: string
-): Promise<Response> {
-  const metaUrl = `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
-  return fetch(metaUrl, {
-    method: 'PATCH',
-    headers: {
-      Authorization: `Firebase ${idToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      metadata: {
-        firebaseStorageDownloadTokens: downloadToken,
-      },
-    }),
-  });
-}
-
-async function deleteStorageObject(bucket: string, objectPath: string, idToken: string): Promise<void> {
-  const deleteUrl = `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(objectPath)}`;
-  await fetch(deleteUrl, {
-    method: 'DELETE',
-    headers: {
-      Authorization: `Firebase ${idToken}`,
-    },
-  }).catch(() => {});
-}
-
 /**
- * Uploads validated image bytes to Firebase Storage using the verified admin's Firebase ID Token.
- * - Published items receive a download token URL for visitor display.
- * - Private items revoke the download token so only authenticated admins (via Storage Rules) can access the file.
+ * Uploads validated image bytes to Cloudinary with `type: 'authenticated'`
+ * so direct unauthenticated Cloudinary URLs are blocked and access is gated via `/api/portfolio/image`.
  */
-export async function uploadPortfolioImageToStorage(params: {
-  idToken: string;
+export async function uploadPortfolioImageToCloudinary(params: {
   portfolioId: string;
   buffer: Buffer;
-  mimeType: AllowedImageMime;
   ext: 'jpg' | 'png' | 'webp';
-  isPublished: boolean;
-}): Promise<{ ok: true; imageUrl: string; imagePath: string } | { ok: false; status: number; message: string }> {
-  const bucket = getFirebaseStorageBucket();
-  if (!bucket) {
+}): Promise<
+  | {
+      ok: true;
+      imageUrl: string;
+      cloudinaryPublicId: string;
+      cloudinaryFormat: string;
+      cloudinaryVersion: number;
+    }
+  | { ok: false; status: number; message: string }
+> {
+  const cfg = getCloudinaryConfig();
+  if (!cfg.ok) {
     return {
       ok: false,
       status: 500,
-      message: '서버 환경변수(FIREBASE_STORAGE_BUCKET 또는 VITE_FIREBASE_STORAGE_BUCKET)가 설정되지 않았습니다.',
+      message: cfg.message,
     };
   }
 
-  const objectPath = `portfolio/${params.portfolioId}/${Date.now()}-${crypto.randomUUID()}.${params.ext}`;
-  const uploadUrl = `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o?uploadType=media&name=${encodeURIComponent(objectPath)}`;
+  const safePortfolioId = sanitizePortfolioId(params.portfolioId);
+  if (!safePortfolioId) {
+    return {
+      ok: false,
+      status: 400,
+      message: '유효하지 않은 작업 사례 ID입니다.',
+    };
+  }
 
-  const uploadRes = await fetch(uploadUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Firebase ${params.idToken}`,
-      'Content-Type': params.mimeType,
-    },
-    body: new Uint8Array(params.buffer),
+  cloudinary.config({
+    cloud_name: cfg.cloudName,
+    api_key: cfg.apiKey,
+    api_secret: cfg.apiSecret,
+    secure: true,
   });
 
-  if (!uploadRes.ok) {
-    const errBody = (await uploadRes.json().catch(() => ({}))) as StorageObjectResponse;
-    const rawMsg = errBody.error?.message || `HTTP ${uploadRes.status}`;
-    if (uploadRes.status === 403 || uploadRes.status === 401) {
-      return {
-        ok: false,
-        status: 403,
-        message: `Firebase Storage 업로드 권한이 거부되었습니다. Storage 보안 규칙(storage.rules)을 확인해 주세요. (${rawMsg})`,
-      };
-    }
+  const folder = `shinnara-package/portfolio/${safePortfolioId}`;
+  const assetName = `${Date.now()}-${crypto.randomUUID()}`;
+
+  try {
+    const uploadResult = await new Promise<{
+      public_id: string;
+      format?: string;
+      version?: number;
+    }>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          resource_type: 'image',
+          type: 'authenticated',
+          folder,
+          public_id: assetName,
+          format: params.ext,
+          overwrite: false,
+        },
+        (error, result) => {
+          if (error || !result?.public_id) {
+            reject(new Error(error?.message || 'Cloudinary 업로드 응답이 올바르지 않습니다.'));
+            return;
+          }
+          resolve({
+            public_id: result.public_id,
+            format: result.format,
+            version: result.version,
+          });
+        }
+      );
+      stream.end(params.buffer);
+    });
+
+    const format = (uploadResult.format || params.ext).toLowerCase();
+    const version = typeof uploadResult.version === 'number' ? uploadResult.version : Math.floor(Date.now() / 1000);
+    const imageUrl = `/api/portfolio/image?portfolioId=${encodeURIComponent(safePortfolioId)}&v=${Date.now()}`;
+
+    return {
+      ok: true,
+      imageUrl,
+      cloudinaryPublicId: uploadResult.public_id,
+      cloudinaryFormat: format,
+      cloudinaryVersion: version,
+    };
+  } catch (error) {
+    const rawMsg = error instanceof Error ? error.message : '알 수 없는 오류';
     return {
       ok: false,
       status: 502,
-      message: `Firebase Storage 업로드에 실패했습니다: ${rawMsg}`,
+      message: `Cloudinary 사진 업로드에 실패했습니다: ${rawMsg}`,
     };
   }
+}
 
-  const uploadedMeta = (await uploadRes.json().catch(() => ({}))) as StorageObjectResponse;
+function decodeFirestoreRestValue(val: Record<string, any> | undefined): unknown {
+  if (!val) return undefined;
+  if ('stringValue' in val) return val.stringValue;
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  return undefined;
+}
 
-  if (params.isPublished) {
-    let token = (uploadedMeta.downloadTokens || '').split(',')[0].trim();
-    if (!token) {
-      token = crypto.randomUUID();
-      const patchRes = await patchStorageDownloadToken(bucket, objectPath, params.idToken, token);
-      if (!patchRes.ok) {
-        return {
-          ok: true,
-          imageUrl: buildFirebaseStorageUrl(bucket, objectPath),
-          imagePath: objectPath,
-        };
-      }
+/**
+ * Fetches portfolio item visibility and Cloudinary identifier from Firestore REST API.
+ * - Without `adminIdToken`, Firestore Security Rules allow reading only published & non-deleted documents.
+ * - With a verified `adminIdToken`, admins can read private or deleted documents as well.
+ */
+export async function getPortfolioCloudinaryMeta(params: {
+  portfolioId: string;
+  adminIdToken?: string;
+}): Promise<
+  | {
+      ok: true;
+      publicId: string;
+      format: string;
+      isPublished: boolean;
+      isDeleted: boolean;
     }
+  | { ok: false; status: number; message: string }
+> {
+  const safeId = sanitizePortfolioId(params.portfolioId);
+  if (!safeId) {
+    return { ok: false, status: 400, message: '유효하지 않은 portfolioId입니다.' };
+  }
+
+  const projectId = getFirebaseProjectId();
+  if (!projectId) {
     return {
-      ok: true,
-      imageUrl: buildFirebaseStorageUrl(bucket, objectPath, token),
-      imagePath: objectPath,
+      ok: false,
+      status: 500,
+      message: '서버 환경변수(FIREBASE_PROJECT_ID 또는 VITE_FIREBASE_PROJECT_ID)가 설정되지 않았습니다.',
     };
   }
 
-  // Private portfolio item: revoke public download token so unauthenticated visitors cannot read it
-  const revokeRes = await patchStorageDownloadToken(bucket, objectPath, params.idToken, '');
-  if (!revokeRes.ok) {
-    await deleteStorageObject(bucket, objectPath, params.idToken);
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/portfolio/${encodeURIComponent(safeId)}`;
+  const headers: Record<string, string> = {};
+  if (params.adminIdToken) {
+    headers.Authorization = `Bearer ${params.adminIdToken}`;
+  }
+
+  const res = await fetch(docUrl, { method: 'GET', headers });
+  if (res.status === 401 || res.status === 403) {
     return {
       ok: false,
       status: 403,
-      message: '비공개 사진 접근 제어 설정에 실패했습니다. Firebase Storage 보안 규칙(storage.rules)을 확인해 주세요.',
+      message: '비공개 또는 삭제된 작업 사례의 사진은 관리자만 볼 수 있습니다.',
+    };
+  }
+  if (res.status === 404) {
+    return {
+      ok: false,
+      status: 404,
+      message: '해당 작업 사례를 찾을 수 없습니다.',
+    };
+  }
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: 502,
+      message: `Firestore 작업 사례 확인 중 오류가 발생했습니다. (HTTP ${res.status})`,
     };
   }
 
+  const docData = (await res.json()) as { fields?: Record<string, Record<string, any>> };
+  const fields = docData.fields || {};
+  const isPublished = decodeFirestoreRestValue(fields.is_published) === true;
+  const isDeleted = decodeFirestoreRestValue(fields.is_deleted) === true;
+
+  // Enforce public visibility gate for non-admin callers
+  if (!params.adminIdToken && (!isPublished || isDeleted)) {
+    return {
+      ok: false,
+      status: 403,
+      message: '비공개 또는 삭제된 작업 사례의 사진은 관리자만 볼 수 있습니다.',
+    };
+  }
+
+  const rawPublicId = String(decodeFirestoreRestValue(fields.cloudinaryPublicId) || '');
+  const safePublicId = sanitizeCloudinaryPublicId(rawPublicId, safeId);
+  if (!safePublicId) {
+    return {
+      ok: false,
+      status: 404,
+      message: '연결된 Cloudinary 사진 식별자를 찾을 수 없습니다.',
+    };
+  }
+
+  const rawFormat = String(decodeFirestoreRestValue(fields.cloudinaryFormat) || 'png')
+    .toLowerCase()
+    .trim();
+  const format = ['jpg', 'jpeg', 'png', 'webp'].includes(rawFormat) ? rawFormat : 'png';
+
   return {
     ok: true,
-    imageUrl: buildFirebaseStorageUrl(bucket, objectPath),
-    imagePath: objectPath,
+    publicId: safePublicId,
+    format,
+    isPublished,
+    isDeleted,
+  };
+}
+
+export function buildShortLivedCloudinaryDownloadUrl(params: {
+  publicId: string;
+  format: string;
+  expiresInSeconds?: number;
+}): { ok: true; url: string } | { ok: false; status: number; message: string } {
+  const cfg = getCloudinaryConfig();
+  if (!cfg.ok) {
+    return { ok: false, status: 500, message: cfg.message };
+  }
+
+  cloudinary.config({
+    cloud_name: cfg.cloudName,
+    api_key: cfg.apiKey,
+    api_secret: cfg.apiSecret,
+    secure: true,
+  });
+
+  const ttl = Math.max(15, Math.min(120, params.expiresInSeconds ?? 60));
+  const expiresAt = Math.floor(Date.now() / 1000) + ttl;
+  const url = cloudinary.utils.private_download_url(params.publicId, params.format, {
+    type: 'authenticated',
+    expires_at: expiresAt,
+  });
+
+  return { ok: true, url };
+}
+
+export async function fetchCloudinaryAuthenticatedImage(params: {
+  publicId: string;
+  format: string;
+}): Promise<
+  | { ok: true; buffer: Buffer; contentType: string; signedUrl: string }
+  | { ok: false; status: number; message: string }
+> {
+  const signed = buildShortLivedCloudinaryDownloadUrl({
+    publicId: params.publicId,
+    format: params.format,
+    expiresInSeconds: 60,
+  });
+  if (!signed.ok) return signed;
+
+  const imgRes = await fetch(signed.url, { method: 'GET' });
+  if (!imgRes.ok) {
+    return {
+      ok: false,
+      status: imgRes.status === 404 ? 404 : 502,
+      message: `Cloudinary 이미지를 불러오지 못했습니다. (HTTP ${imgRes.status})`,
+    };
+  }
+
+  const arr = await imgRes.arrayBuffer();
+  const buffer = Buffer.from(arr);
+  const rawCt = (imgRes.headers.get('content-type') || '').toLowerCase();
+  const contentType = rawCt.startsWith('image/')
+    ? rawCt
+    : params.format === 'png'
+    ? 'image/png'
+    : params.format === 'webp'
+    ? 'image/webp'
+    : 'image/jpeg';
+
+  return {
+    ok: true,
+    buffer,
+    contentType,
+    signedUrl: signed.url,
   };
 }
 
 /**
- * Updates Firebase Storage download token visibility when an item is published/unpublished/deleted.
+ * Legacy Firebase Storage visibility sync (retained only for pre-existing Firebase Storage items).
  */
 export async function updatePortfolioImageVisibility(params: {
   idToken: string;
   imagePath: string;
   isPublished: boolean;
 }): Promise<{ ok: true; imageUrl: string } | { ok: false; status: number; message: string }> {
-  const bucket = getFirebaseStorageBucket();
-  if (!bucket) {
-    return {
-      ok: false,
-      status: 500,
-      message: '서버 환경변수(FIREBASE_STORAGE_BUCKET 또는 VITE_FIREBASE_STORAGE_BUCKET)가 설정되지 않았습니다.',
-    };
-  }
-
   const safePath = sanitizeStorageObjectPath(params.imagePath);
   if (!safePath) {
     return {
       ok: false,
       status: 400,
-      message: '유효하지 않은 Storage 이미지 경로입니다.',
+      message: '유효하지 않은 이미지 경로입니다.',
+    };
+  }
+
+  const bucket = getFirebaseStorageBucket();
+  if (!bucket) {
+    return {
+      ok: false,
+      status: 500,
+      message: '서버 환경변수(FIREBASE_STORAGE_BUCKET)가 설정되지 않았습니다.',
     };
   }
 
   const nextToken = params.isPublished ? crypto.randomUUID() : '';
-  const patchRes = await patchStorageDownloadToken(bucket, safePath, params.idToken, nextToken);
+  const metaUrl = `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(safePath)}`;
+  const patchRes = await fetch(metaUrl, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Firebase ${params.idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      metadata: {
+        firebaseStorageDownloadTokens: nextToken,
+      },
+    }),
+  });
 
   if (!patchRes.ok) {
     const errBody = (await patchRes.json().catch(() => ({}))) as StorageObjectResponse;
@@ -464,9 +656,10 @@ export async function updatePortfolioImageVisibility(params: {
     };
   }
 
+  const baseUrl = `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(safePath)}?alt=media`;
   return {
     ok: true,
-    imageUrl: buildFirebaseStorageUrl(bucket, safePath, nextToken || undefined),
+    imageUrl: nextToken ? `${baseUrl}&token=${encodeURIComponent(nextToken)}` : baseUrl,
   };
 }
 

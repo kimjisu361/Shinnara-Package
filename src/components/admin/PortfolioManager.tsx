@@ -56,6 +56,9 @@ interface FormState {
   packMethod: string;
   imageUrl: string;
   imagePath?: string;
+  cloudinaryPublicId?: string;
+  cloudinaryFormat?: string;
+  cloudinaryVersion?: number;
   initialPublished?: boolean;
   description: string;
   order: number;
@@ -70,6 +73,9 @@ const INITIAL_FORM: FormState = {
   packMethod: '',
   imageUrl: '',
   imagePath: '',
+  cloudinaryPublicId: '',
+  cloudinaryFormat: '',
+  cloudinaryVersion: undefined,
   initialPublished: true,
   description: '',
   order: 1,
@@ -186,6 +192,9 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
       packMethod: item.packMethod || '',
       imageUrl: item.imageUrl || '',
       imagePath: item.imagePath || '',
+      cloudinaryPublicId: item.cloudinaryPublicId || '',
+      cloudinaryFormat: item.cloudinaryFormat || '',
+      cloudinaryVersion: item.cloudinaryVersion,
       initialPublished: item.is_published,
       description: item.description || '',
       order: item.order || 0,
@@ -266,9 +275,17 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
       const targetId = form.id || generatePortfolioId();
       let finalImageUrl = form.imageUrl || '';
       let finalImagePath = form.imagePath || '';
-      const hasMediaPreStep = Boolean(
-        selectedFile || (form.id && finalImagePath && form.is_published !== form.initialPublished)
+      let finalCloudinaryPublicId = form.cloudinaryPublicId || '';
+      let finalCloudinaryFormat = form.cloudinaryFormat || '';
+      let finalCloudinaryVersion = form.cloudinaryVersion;
+      const needsLegacyVisibilitySync = Boolean(
+        !selectedFile &&
+          !finalCloudinaryPublicId &&
+          form.id &&
+          finalImagePath &&
+          form.is_published !== form.initialPublished
       );
+      const hasMediaPreStep = Boolean(selectedFile || needsLegacyVisibilitySync);
 
       if (selectedFile) {
         currentStage = '1단계 · 사진 업로드 (POST /api/admin/upload)';
@@ -279,12 +296,11 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
           isPublished: form.is_published,
         });
         finalImageUrl = uploaded.imageUrl;
-        finalImagePath = uploaded.imagePath;
-      } else if (
-        form.id &&
-        finalImagePath &&
-        form.is_published !== form.initialPublished
-      ) {
+        finalCloudinaryPublicId = uploaded.cloudinaryPublicId;
+        finalCloudinaryFormat = uploaded.cloudinaryFormat;
+        finalCloudinaryVersion = uploaded.cloudinaryVersion;
+        finalImagePath = '';
+      } else if (needsLegacyVisibilitySync) {
         currentStage = '1단계 · 사진 공개 상태 동기화 (POST /api/admin/portfolio/image-visibility)';
         setUploadStepText('1/2 사진 공개 상태 동기화 중...');
         const syncedUrl = await syncPortfolioImageVisibility({
@@ -313,6 +329,11 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
           packMethod: form.packMethod,
           imageUrl: finalImageUrl,
           imagePath: finalImagePath,
+          ...(finalCloudinaryPublicId ? { cloudinaryPublicId: finalCloudinaryPublicId } : {}),
+          ...(finalCloudinaryFormat ? { cloudinaryFormat: finalCloudinaryFormat } : {}),
+          ...(typeof finalCloudinaryVersion === 'number'
+            ? { cloudinaryVersion: finalCloudinaryVersion }
+            : {}),
           description: form.description,
           order: Number(form.order) || 0,
           is_published: form.is_published,
@@ -326,6 +347,11 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
             packMethod: form.packMethod,
             imageUrl: finalImageUrl,
             imagePath: finalImagePath,
+            ...(finalCloudinaryPublicId ? { cloudinaryPublicId: finalCloudinaryPublicId } : {}),
+            ...(finalCloudinaryFormat ? { cloudinaryFormat: finalCloudinaryFormat } : {}),
+            ...(typeof finalCloudinaryVersion === 'number'
+              ? { cloudinaryVersion: finalCloudinaryVersion }
+              : {}),
             description: form.description,
             order: Number(form.order) || 0,
             is_published: form.is_published,
@@ -356,7 +382,12 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
 
   const handleTogglePublish = async (item: PortfolioItem) => {
     try {
-      const result = await togglePortfolioPublish(item.id, item.is_published, item.imagePath);
+      const result = await togglePortfolioPublish(
+        item.id,
+        item.is_published,
+        item.imagePath,
+        item.cloudinaryPublicId
+      );
       setItems((prev) =>
         prev.map((it) =>
           it.id === item.id
@@ -382,7 +413,11 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
     }
 
     try {
-      const nextUrl = await softDeletePortfolioItem(item.id, item.imagePath);
+      const nextUrl = await softDeletePortfolioItem(
+        item.id,
+        item.imagePath,
+        item.cloudinaryPublicId
+      );
       setItems((prev) =>
         prev.map((it) =>
           it.id === item.id
@@ -413,7 +448,8 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
       const nextUrl = await restorePortfolioItem(
         restoreTargetItem.id,
         restorePublishChoice,
-        restoreTargetItem.imagePath
+        restoreTargetItem.imagePath,
+        restoreTargetItem.cloudinaryPublicId
       );
       const isNowPublished = restorePublishChoice === 'publish';
       setItems((prev) =>
@@ -1237,7 +1273,7 @@ export const PortfolioManager: React.FC<PortfolioManagerProps> = ({
                 )}
 
                 <p className="text-[11px] text-[#777180] mt-1.5 leading-relaxed">
-                  * 등록 또는 수정 버튼을 누르면 선택한 사진이 Firebase Storage에 안전하게 업로드됩니다. 비워두면 기존 스튜디오 벡터 그래픽이 샘플로 표시됩니다.
+                  * 등록 또는 수정 버튼을 누르면 선택한 사진이 Cloudinary에 안전하게 업로드됩니다. 비워두면 기존 스튜디오 벡터 그래픽이 샘플로 표시됩니다.
                 </p>
               </div>
 

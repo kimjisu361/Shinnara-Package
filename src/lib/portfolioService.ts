@@ -24,7 +24,7 @@ export const ALLOWED_PORTFOLIO_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/
  * This client-side verification provides immediate UX feedback and guards against unintentional calls,
  * but client-side code ALONE CANNOT guarantee database security.
  * Real data protection and access control are strictly enforced server-side by Firestore Security Rules
- * (firestore.rules), Firebase Storage Security Rules (storage.rules), and server API routes.
+ * (firestore.rules) and authenticated server API routes (Cloudinary uploads and visibility-checked image proxy).
  */
 export const assertAdminClientPermission = async (): Promise<void> => {
   if (!isFirebaseConfigured() || !db || !auth) {
@@ -176,13 +176,18 @@ const parseAdminApiJson = async (
 };
 
 /**
- * Uploads a validated portfolio photo to Firebase Storage through the authenticated server API (/api/admin/upload).
+ * Uploads a validated portfolio photo to Cloudinary through the authenticated server API (/api/admin/upload).
  */
 export const uploadPortfolioImage = async (params: {
   file: File;
   portfolioId: string;
   isPublished: boolean;
-}): Promise<{ imageUrl: string; imagePath: string }> => {
+}): Promise<{
+  imageUrl: string;
+  cloudinaryPublicId: string;
+  cloudinaryFormat: string;
+  cloudinaryVersion?: number;
+}> => {
   await assertAdminClientPermission();
 
   const validationError = validatePortfolioImageFile(params.file);
@@ -220,20 +225,27 @@ export const uploadPortfolioImage = async (params: {
     );
   }
 
-  if (typeof data.imageUrl !== 'string' || !data.imageUrl.trim()) {
+  if (
+    typeof data.imageUrl !== 'string' ||
+    !data.imageUrl.trim() ||
+    typeof data.cloudinaryPublicId !== 'string' ||
+    !data.cloudinaryPublicId.trim()
+  ) {
     throw new Error(
-      `POST ${endpoint} 응답에 필수 필드(imageUrl)가 누락되었습니다. (HTTP ${status}, Content-Type: ${contentType || '없음'})`
+      `POST ${endpoint} 응답에 필수 필드(imageUrl, cloudinaryPublicId)가 누락되었습니다. (HTTP ${status}, Content-Type: ${contentType || '없음'})`
     );
   }
 
   return {
     imageUrl: data.imageUrl.trim(),
-    imagePath: typeof data.imagePath === 'string' ? data.imagePath.trim() : '',
+    cloudinaryPublicId: data.cloudinaryPublicId.trim(),
+    cloudinaryFormat: typeof data.cloudinaryFormat === 'string' ? data.cloudinaryFormat.trim() : 'png',
+    cloudinaryVersion: typeof data.cloudinaryVersion === 'number' ? data.cloudinaryVersion : undefined,
   };
 };
 
 /**
- * Synchronizes Firebase Storage public download token visibility when an item's publish/delete state changes.
+ * Legacy helper: synchronizes pre-existing Firebase Storage download token visibility when needed.
  */
 export const syncPortfolioImageVisibility = async (params: {
   imagePath: string;
@@ -293,6 +305,9 @@ export const normalizePortfolioItem = (id: string, data: any): PortfolioItem => 
     description: String(data.description || ''),
     imageUrl: data.imageUrl ? String(data.imageUrl).trim() : undefined,
     imagePath: data.imagePath ? String(data.imagePath).trim() : undefined,
+    cloudinaryPublicId: data.cloudinaryPublicId ? String(data.cloudinaryPublicId).trim() : undefined,
+    cloudinaryFormat: data.cloudinaryFormat ? String(data.cloudinaryFormat).trim() : undefined,
+    cloudinaryVersion: typeof data.cloudinaryVersion === 'number' ? data.cloudinaryVersion : undefined,
     order: typeof data.order === 'number' ? data.order : 0,
     is_published: data.is_published === true,
     is_deleted: data.is_deleted === true,
@@ -501,6 +516,15 @@ export const createPortfolioItem = async (
   if (itemData.imagePath) {
     payload.imagePath = itemData.imagePath.trim();
   }
+  if (itemData.cloudinaryPublicId) {
+    payload.cloudinaryPublicId = itemData.cloudinaryPublicId.trim();
+  }
+  if (itemData.cloudinaryFormat) {
+    payload.cloudinaryFormat = itemData.cloudinaryFormat.trim();
+  }
+  if (typeof itemData.cloudinaryVersion === 'number') {
+    payload.cloudinaryVersion = itemData.cloudinaryVersion;
+  }
 
   if (customId) {
     const docRef = doc(db, PORTFOLIO_COLLECTION, customId);
@@ -528,31 +552,41 @@ export const updatePortfolioItem = async (
 
   const docRef = doc(db, PORTFOLIO_COLLECTION, id);
   const payload: Record<string, any> = {
-    ...updates,
     updatedAt: new Date().toISOString(),
   };
+
+  for (const [key, value] of Object.entries(updates)) {
+    if (value !== undefined) {
+      payload[key] = value;
+    }
+  }
 
   if (typeof payload.title === 'string') payload.title = payload.title.trim();
   if (typeof payload.imageUrl === 'string') payload.imageUrl = payload.imageUrl.trim();
   if (typeof payload.imagePath === 'string') payload.imagePath = payload.imagePath.trim();
+  if (typeof payload.cloudinaryPublicId === 'string') payload.cloudinaryPublicId = payload.cloudinaryPublicId.trim();
+  if (typeof payload.cloudinaryFormat === 'string') payload.cloudinaryFormat = payload.cloudinaryFormat.trim();
   if (typeof payload.order === 'number') payload.order = Number(payload.order);
 
   await updateDoc(docRef, payload);
 };
 
 /**
- * Toggles the public publication state of an item and syncs Storage image visibility if applicable.
+ * Toggles the public publication state of an item.
+ * Cloudinary items dynamically check Firestore visibility via `/api/portfolio/image`.
+ * Pre-existing Firebase Storage items fall back to legacy visibility token sync.
  */
 export const togglePortfolioPublish = async (
   id: string,
   currentPublished: boolean,
-  imagePath?: string
+  imagePath?: string,
+  cloudinaryPublicId?: string
 ): Promise<{ is_published: boolean; imageUrl?: string }> => {
   await assertAdminClientPermission();
   const newStatus = !currentPublished;
 
   let syncedImageUrl: string | undefined;
-  if (imagePath) {
+  if (!cloudinaryPublicId && imagePath) {
     const nextUrl = await syncPortfolioImageVisibility({
       imagePath,
       isPublished: newStatus,
@@ -573,16 +607,17 @@ export const togglePortfolioPublish = async (
 
 /**
  * Soft deletes an item by setting is_deleted: true and is_published: false.
- * Revokes public Storage download token if the item has an uploaded Storage image.
+ * Cloudinary image access is immediately blocked by `/api/portfolio/image`.
  */
 export const softDeletePortfolioItem = async (
   id: string,
-  imagePath?: string
+  imagePath?: string,
+  cloudinaryPublicId?: string
 ): Promise<string | undefined> => {
   await assertAdminClientPermission();
 
   let syncedImageUrl: string | undefined;
-  if (imagePath) {
+  if (!cloudinaryPublicId && imagePath) {
     const nextUrl = await syncPortfolioImageVisibility({
       imagePath,
       isPublished: false,
@@ -608,13 +643,14 @@ export const softDeletePortfolioItem = async (
 export const restorePortfolioItem = async (
   id: string,
   publishOption: 'keep_private' | 'publish' = 'keep_private',
-  imagePath?: string
+  imagePath?: string,
+  cloudinaryPublicId?: string
 ): Promise<string | undefined> => {
   await assertAdminClientPermission();
   const isPublished = publishOption === 'publish';
 
   let syncedImageUrl: string | undefined;
-  if (imagePath) {
+  if (!cloudinaryPublicId && imagePath) {
     const nextUrl = await syncPortfolioImageVisibility({
       imagePath,
       isPublished,

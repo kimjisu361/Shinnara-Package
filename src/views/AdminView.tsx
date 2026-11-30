@@ -889,13 +889,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
                     <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40">
                       <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-emerald-900">2차 구현: 작업 사진 첨부 &amp; Storage 연동</span>
+                        <span className="font-bold text-emerald-900">2차 구현: 작업 사진 첨부 &amp; Cloudinary 연동</span>
                         <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                           구현됨 🖼️
                         </span>
                       </div>
                       <p className="text-[11px] text-emerald-800 leading-relaxed">
-                        관리자 인증 기반 JPG/PNG/WebP 업로드, 5MB 및 시그니처 검증, 비공개 사례 사진 접근 제어 연동.
+                        관리자 인증 기반 JPG/PNG/WebP 업로드, 5MB 및 시그니처 검증, 비공개 사례 사진 접근 제어(Cloudinary 프록시) 연동.
                       </p>
                     </div>
 
