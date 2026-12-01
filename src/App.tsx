@@ -79,6 +79,12 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.removeItem('sinnara_inquiries');
+    } catch {
+      // ignore
+    }
+
+    try {
       const saved = localStorage.getItem('sinnara_assets');
       if (saved) {
         const parsed = JSON.parse(saved);

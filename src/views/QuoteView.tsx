@@ -162,6 +162,20 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string>('');
   const [fileError, setFileError] = useState<string>('');
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<
+      Record<
+        | 'companyName'
+        | 'contactName'
+        | 'phone'
+        | 'email'
+        | 'goodsType'
+        | 'estimatedQuantity'
+        | 'agreePrivacy',
+        string
+      >
+    >
+  >({});
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
@@ -169,6 +183,15 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
   const [emailCopyStatus, setEmailCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [phoneCopyStatus, setPhoneCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const errorBannerRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.removeItem('sinnara_inquiries');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     if (!scrollTarget) return;
@@ -274,9 +297,41 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
     if (type === 'checkbox') {
       const checked = (e.target as HTMLInputElement).checked;
       setFormData((prev) => ({ ...prev, [name]: checked }));
-    } else {
-      setFormData((prev) => ({ ...prev, [name]: value }));
+      if (name === 'agreePrivacy' && checked) {
+        setFieldErrors((prev) => {
+          const next = { ...prev };
+          delete next.agreePrivacy;
+          if (Object.keys(next).length === 0 && !fileError) {
+            setErrorMessage('');
+          }
+          return next;
+        });
+      }
+      return;
     }
+
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      if (name === 'companyName' && value.trim()) delete next.companyName;
+      if (name === 'contactName' && value.trim()) delete next.contactName;
+      if (name === 'goodsType' && value.trim()) delete next.goodsType;
+      if (name === 'estimatedQuantity' && value.trim()) delete next.estimatedQuantity;
+      if (name === 'phone' || name === 'email') {
+        const nextPhone = name === 'phone' ? value : formData.phone;
+        const nextEmail = name === 'email' ? value : formData.email;
+        if (nextPhone.trim() || nextEmail.trim()) {
+          delete next.phone;
+          if (!nextEmail.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail.trim())) {
+            delete next.email;
+          }
+        }
+      }
+      if (Object.keys(next).length === 0 && !fileError) {
+        setErrorMessage('');
+      }
+      return next;
+    });
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -311,6 +366,9 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
   const handleClearFile = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
     setSelectedFile(null);
     setSelectedFileName('');
     setFileError('');
@@ -322,37 +380,86 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
     if (isSubmitting) return;
     setErrorMessage('');
 
+    const nextErrors: Partial<
+      Record<
+        | 'companyName'
+        | 'contactName'
+        | 'phone'
+        | 'email'
+        | 'goodsType'
+        | 'estimatedQuantity'
+        | 'agreePrivacy',
+        string
+      >
+    > = {};
+    const errorLabels: string[] = [];
+    let firstInvalidId: string | null = null;
+
     if (!formData.companyName.trim()) {
-      setErrorMessage('업체명 또는 브랜드명을 입력해 주세요.');
-      return;
+      nextErrors.companyName = '업체명 또는 브랜드명을 입력해 주세요.';
+      errorLabels.push('업체명 또는 브랜드명');
+      firstInvalidId ??= 'quote-companyName';
     }
     if (!formData.contactName.trim()) {
-      setErrorMessage('담당자 성함을 입력해 주세요.');
-      return;
+      nextErrors.contactName = '담당자 성함을 입력해 주세요.';
+      errorLabels.push('담당자 성함');
+      firstInvalidId ??= 'quote-contactName';
     }
     if (!formData.phone.trim() && !formData.email.trim()) {
-      setErrorMessage('연락처(전화번호) 또는 이메일 중 최소 하나를 입력해 주세요.');
-      return;
+      const contactMsg = '연락처(전화번호) 또는 이메일 중 최소 하나를 입력해 주세요.';
+      nextErrors.phone = contactMsg;
+      nextErrors.email = contactMsg;
+      errorLabels.push('연락처 또는 이메일');
+      firstInvalidId ??= 'quote-phone';
+    } else if (
+      formData.email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())
+    ) {
+      nextErrors.email = '올바른 이메일 주소 형식을 입력해 주세요. (예: your@company.com)';
+      errorLabels.push('이메일 주소');
+      firstInvalidId ??= 'quote-email';
     }
     if (!formData.goodsType.trim()) {
-      setErrorMessage('굿즈 종류를 입력해 주세요. (미정인 경우 "미정"으로 입력 가능)');
-      return;
+      nextErrors.goodsType = '굿즈 종류를 입력해 주세요. (미정인 경우 "미정"으로 입력 가능)';
+      errorLabels.push('굿즈 종류');
+      firstInvalidId ??= 'quote-goodsType';
     }
     if (!formData.estimatedQuantity.trim()) {
-      setErrorMessage('예상 작업 수량을 입력해 주세요. (미정인 경우 "미정"으로 입력 가능)');
-      return;
-    }
-    if (!formData.agreePrivacy) {
-      setErrorMessage('개인정보 수집 및 이용에 동의해 주세요.');
-      return;
+      nextErrors.estimatedQuantity =
+        '예상 작업 수량을 입력해 주세요. (미정인 경우 "미정"으로 입력 가능)';
+      errorLabels.push('예상 작업 수량');
+      firstInvalidId ??= 'quote-estimatedQuantity';
     }
     if (selectedFile) {
       const attachmentError = validateQuoteAttachment(selectedFile);
       if (attachmentError) {
         setFileError(attachmentError);
-        setErrorMessage(attachmentError);
-        return;
+        errorLabels.push('첨부 파일');
+        firstInvalidId ??= 'quote-file-input';
       }
+    }
+    if (!formData.agreePrivacy) {
+      nextErrors.agreePrivacy = '개인정보 수집 및 이용에 동의해 주세요.';
+      errorLabels.push('개인정보 수집 및 이용 동의');
+      firstInvalidId ??= 'quote-agree-privacy';
+    }
+
+    setFieldErrors(nextErrors);
+
+    if (errorLabels.length > 0) {
+      setErrorMessage(
+        `다음 항목을 확인해 주세요: ${errorLabels.join(', ')}. 각 입력란 아래의 안내를 보고 수정해 주세요.`
+      );
+      window.setTimeout(() => {
+        const target = firstInvalidId ? document.getElementById(firstInvalidId) : null;
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          target.focus({ preventScroll: true });
+        } else {
+          errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 50);
+      return;
     }
 
     setIsSubmitting(true);
@@ -404,14 +511,7 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
       }
 
       try {
-        const existing = JSON.parse(localStorage.getItem('sinnara_inquiries') || '[]');
-        existing.push({
-          ...formData,
-          formattedQuantity: formattedQty,
-          materialReadyLabel: materialLabel,
-          submittedAt: new Date().toISOString(),
-        });
-        localStorage.setItem('sinnara_inquiries', JSON.stringify(existing));
+        localStorage.removeItem('sinnara_inquiries');
       } catch {
         // ignore storage error
       }
@@ -724,6 +824,12 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                       setIsSubmitted(false);
                       setSelectedFile(null);
                       setSelectedFileName('');
+                      setFileError('');
+                      setFieldErrors({});
+                      setErrorMessage('');
+                      if (fileInputRef.current) {
+                        fileInputRef.current.value = '';
+                      }
                       setFormData({
                         inquiryType: initialInquiryType,
                         companyName: '',
@@ -755,6 +861,7 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                 data-netlify-honeypot="bot-field"
                 encType="multipart/form-data"
                 onSubmit={handleSubmit}
+                noValidate
                 className="space-y-8"
               >
                 <input type="hidden" name="form-name" value="quote-form" />
@@ -783,10 +890,17 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
 
                 {/* Inquiry Type Selector */}
                 <div>
-                  <label className="block text-xs font-semibold text-[#4A2E1B] mb-2">
+                  <span
+                    id="quote-inquiry-type-label"
+                    className="block text-xs font-semibold text-[#4A2E1B] mb-2"
+                  >
                     문의 유형 <span className="text-[#8B4513]">*</span>
-                  </label>
-                  <div className="grid grid-cols-2 gap-3">
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="quote-inquiry-type-label"
+                    className="grid grid-cols-2 gap-3"
+                  >
                     {(['일반 포장', '정기·반복 포장'] as const).map((typeOption) => {
                       const isSelected = formData.inquiryType === typeOption;
                       return (
@@ -820,61 +934,145 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-companyName"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         업체명 또는 브랜드명 <span className="text-[#8B4513]">*</span>
                       </label>
                       <input
+                        id="quote-companyName"
                         type="text"
                         name="companyName"
                         value={formData.companyName}
                         onChange={handleInputChange}
+                        aria-invalid={Boolean(fieldErrors.companyName)}
+                        aria-describedby={
+                          fieldErrors.companyName ? 'quote-companyName-error' : undefined
+                        }
                         placeholder="예: 굿즈스튜디오 / 개인 판매자명 / 미정"
-                        className="w-full px-3.5 py-2.5 bg-[#FAF5EC]/70 border border-[#E8DEC8] rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none focus:border-[#5A3921] focus:bg-white transition-colors"
+                        className={`w-full px-3.5 py-2.5 border rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none transition-colors ${
+                          fieldErrors.companyName
+                            ? 'bg-rose-50/50 border-rose-500 focus:border-rose-600 focus:bg-white'
+                            : 'bg-[#FAF5EC]/70 border-[#E8DEC8] focus:border-[#5A3921] focus:bg-white'
+                        }`}
                         required
                       />
+                      {fieldErrors.companyName && (
+                        <p
+                          id="quote-companyName-error"
+                          role="alert"
+                          className="mt-1.5 text-xs text-rose-600 flex items-center gap-1"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.companyName}</span>
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-contactName"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         담당자 성함 <span className="text-[#8B4513]">*</span>
                       </label>
                       <input
+                        id="quote-contactName"
                         type="text"
                         name="contactName"
                         value={formData.contactName}
                         onChange={handleInputChange}
+                        aria-invalid={Boolean(fieldErrors.contactName)}
+                        aria-describedby={
+                          fieldErrors.contactName ? 'quote-contactName-error' : undefined
+                        }
                         placeholder="예: 홍길동"
-                        className="w-full px-3.5 py-2.5 bg-[#FAF5EC]/70 border border-[#E8DEC8] rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none focus:border-[#5A3921] focus:bg-white transition-colors"
+                        className={`w-full px-3.5 py-2.5 border rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none transition-colors ${
+                          fieldErrors.contactName
+                            ? 'bg-rose-50/50 border-rose-500 focus:border-rose-600 focus:bg-white'
+                            : 'bg-[#FAF5EC]/70 border-[#E8DEC8] focus:border-[#5A3921] focus:bg-white'
+                        }`}
                         required
                       />
+                      {fieldErrors.contactName && (
+                        <p
+                          id="quote-contactName-error"
+                          role="alert"
+                          className="mt-1.5 text-xs text-rose-600 flex items-center gap-1"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.contactName}</span>
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-phone"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         연락처 (전화번호)
                       </label>
                       <input
+                        id="quote-phone"
                         type="tel"
                         name="phone"
                         value={formData.phone}
                         onChange={handleInputChange}
+                        aria-invalid={Boolean(fieldErrors.phone)}
+                        aria-describedby={fieldErrors.phone ? 'quote-phone-error' : undefined}
                         placeholder="예: 010-1234-5678"
-                        className="w-full px-3.5 py-2.5 bg-[#FAF5EC]/70 border border-[#E8DEC8] rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none focus:border-[#5A3921] focus:bg-white transition-colors"
+                        className={`w-full px-3.5 py-2.5 border rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none transition-colors ${
+                          fieldErrors.phone
+                            ? 'bg-rose-50/50 border-rose-500 focus:border-rose-600 focus:bg-white'
+                            : 'bg-[#FAF5EC]/70 border-[#E8DEC8] focus:border-[#5A3921] focus:bg-white'
+                        }`}
                       />
+                      {fieldErrors.phone && (
+                        <p
+                          id="quote-phone-error"
+                          role="alert"
+                          className="mt-1.5 text-xs text-rose-600 flex items-center gap-1"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.phone}</span>
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-email"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         이메일 주소
                       </label>
                       <input
+                        id="quote-email"
                         type="email"
                         name="email"
                         value={formData.email}
                         onChange={handleInputChange}
+                        aria-invalid={Boolean(fieldErrors.email)}
+                        aria-describedby={fieldErrors.email ? 'quote-email-error' : undefined}
                         placeholder="예: your@company.com"
-                        className="w-full px-3.5 py-2.5 bg-[#FAF5EC]/70 border border-[#E8DEC8] rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none focus:border-[#5A3921] focus:bg-white transition-colors"
+                        className={`w-full px-3.5 py-2.5 border rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none transition-colors ${
+                          fieldErrors.email
+                            ? 'bg-rose-50/50 border-rose-500 focus:border-rose-600 focus:bg-white'
+                            : 'bg-[#FAF5EC]/70 border-[#E8DEC8] focus:border-[#5A3921] focus:bg-white'
+                        }`}
                       />
+                      {fieldErrors.email && (
+                        <p
+                          id="quote-email-error"
+                          role="alert"
+                          className="mt-1.5 text-xs text-rose-600 flex items-center gap-1"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.email}</span>
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -886,40 +1084,90 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-goodsType"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         굿즈 종류 <span className="text-[#8B4513]">*</span>
                       </label>
                       <input
+                        id="quote-goodsType"
                         type="text"
                         name="goodsType"
                         value={formData.goodsType}
                         onChange={handleInputChange}
+                        aria-invalid={Boolean(fieldErrors.goodsType)}
+                        aria-describedby={
+                          fieldErrors.goodsType ? 'quote-goodsType-error' : undefined
+                        }
                         placeholder="예: 포토카드, 예약판매 특전, 굿즈 세트 / 미정"
-                        className="w-full px-3.5 py-2.5 bg-[#FAF5EC]/70 border border-[#E8DEC8] rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none focus:border-[#5A3921] focus:bg-white transition-colors"
+                        className={`w-full px-3.5 py-2.5 border rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none transition-colors ${
+                          fieldErrors.goodsType
+                            ? 'bg-rose-50/50 border-rose-500 focus:border-rose-600 focus:bg-white'
+                            : 'bg-[#FAF5EC]/70 border-[#E8DEC8] focus:border-[#5A3921] focus:bg-white'
+                        }`}
                         required
                       />
+                      {fieldErrors.goodsType && (
+                        <p
+                          id="quote-goodsType-error"
+                          role="alert"
+                          className="mt-1.5 text-xs text-rose-600 flex items-center gap-1"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.goodsType}</span>
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-estimatedQuantity"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         예상 작업 수량 <span className="text-[#8B4513]">*</span>
                       </label>
                       <input
+                        id="quote-estimatedQuantity"
                         type="text"
                         name="estimatedQuantity"
                         value={formData.estimatedQuantity}
                         onChange={handleInputChange}
+                        aria-invalid={Boolean(fieldErrors.estimatedQuantity)}
+                        aria-describedby={
+                          fieldErrors.estimatedQuantity
+                            ? 'quote-estimatedQuantity-error'
+                            : undefined
+                        }
                         placeholder="예: 소량 개별 포장 100개부터 / 500세트 / 미정"
-                        className="w-full px-3.5 py-2.5 bg-[#FAF5EC]/70 border border-[#E8DEC8] rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none focus:border-[#5A3921] focus:bg-white transition-colors"
+                        className={`w-full px-3.5 py-2.5 border rounded-lg text-xs sm:text-sm text-[#3E2716] focus:outline-none transition-colors ${
+                          fieldErrors.estimatedQuantity
+                            ? 'bg-rose-50/50 border-rose-500 focus:border-rose-600 focus:bg-white'
+                            : 'bg-[#FAF5EC]/70 border-[#E8DEC8] focus:border-[#5A3921] focus:bg-white'
+                        }`}
                         required
                       />
+                      {fieldErrors.estimatedQuantity && (
+                        <p
+                          id="quote-estimatedQuantity-error"
+                          role="alert"
+                          className="mt-1.5 text-xs text-rose-600 flex items-center gap-1"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{fieldErrors.estimatedQuantity}</span>
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-goodsSize"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         굿즈 크기 / 규격
                       </label>
                       <input
+                        id="quote-goodsSize"
                         type="text"
                         name="goodsSize"
                         value={formData.goodsSize}
@@ -930,10 +1178,14 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-packagingMethod"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         원하는 포장 방식
                       </label>
                       <input
+                        id="quote-packagingMethod"
                         type="text"
                         name="packagingMethod"
                         value={formData.packagingMethod}
@@ -944,10 +1196,14 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-materialReady"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         포장재(부자재) 준비 여부
                       </label>
                       <select
+                        id="quote-materialReady"
                         name="materialReady"
                         value={formData.materialReady}
                         onChange={handleInputChange}
@@ -960,10 +1216,14 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                      <label
+                        htmlFor="quote-targetSchedule"
+                        className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                      >
                         희망 작업 일정 / 납품 기한
                       </label>
                       <input
+                        id="quote-targetSchedule"
                         type="text"
                         name="targetSchedule"
                         value={formData.targetSchedule}
@@ -977,33 +1237,43 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                   {/* File Attachment Slot */}
                   <div className="mt-4">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-1.5">
-                      <label className="block text-xs font-semibold text-[#4A2E1B]">
+                      <label
+                        htmlFor="quote-file-input"
+                        className="block text-xs font-semibold text-[#4A2E1B] cursor-pointer"
+                      >
                         참고 이미지 또는 발주 파일 첨부
                       </label>
                       <span className="text-[11px] font-medium text-[#705847]">
                         허용 확장자: JPG, PNG, WebP, PDF, ZIP · 최대 7MB
                       </span>
                     </div>
-                    <label
-                      className={`border-2 border-dashed rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-colors ${
+                    <div
+                      className={`border-2 border-dashed rounded-xl p-4 flex flex-col items-center justify-center transition-colors focus-within:ring-2 focus-within:ring-[#5A3921]/30 ${
                         fileError
                           ? 'border-rose-400 bg-rose-50/60'
                           : 'border-[#D8C6A8] hover:border-[#5A3921] bg-[#FAF5EC]/50'
                       }`}
                     >
                       <input
+                        ref={fileInputRef}
+                        id="quote-file-input"
                         type="file"
                         name="file"
                         onChange={handleFileChange}
-                        className="hidden"
+                        aria-invalid={Boolean(fileError)}
+                        aria-describedby={fileError ? 'quote-file-error' : undefined}
+                        className="sr-only"
                         accept=".jpg,.jpeg,.png,.webp,.pdf,.zip,image/jpeg,image/png,image/webp,application/pdf,application/zip"
                       />
                       {selectedFileName ? (
                         <div className="flex items-center justify-between gap-3 w-full max-w-md text-xs font-semibold text-[#4A2E1B]">
-                          <div className="flex items-center gap-2 min-w-0">
+                          <label
+                            htmlFor="quote-file-input"
+                            className="flex items-center gap-2 min-w-0 cursor-pointer"
+                          >
                             <FileCheck className="w-5 h-5 text-emerald-700 shrink-0" />
                             <span className="truncate">선택된 파일: {selectedFileName}</span>
-                          </div>
+                          </label>
                           <button
                             type="button"
                             onClick={handleClearFile}
@@ -1014,19 +1284,23 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                           </button>
                         </div>
                       ) : (
-                        <div className="flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 text-center">
-                          <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FDFBF7] border border-[#D8C6A8] text-xs font-semibold text-[#3E2716]">
+                        <label
+                          htmlFor="quote-file-input"
+                          className="w-full flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 text-center cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FDFBF7] border border-[#D8C6A8] text-xs font-semibold text-[#3E2716]">
                             <UploadCloud className="w-4 h-4 text-[#5A3921]" />
                             <span>파일 선택 (선택)</span>
-                          </div>
+                          </span>
                           <span className="text-[11px] sm:text-xs text-[#705847]">
                             JPG, PNG, WebP, PDF, ZIP · 최대 7MB (1개)
                           </span>
-                        </div>
+                        </label>
                       )}
-                    </label>
+                    </div>
                     {fileError && (
                       <div
+                        id="quote-file-error"
                         role="alert"
                         className="mt-2 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2"
                       >
@@ -1038,7 +1312,10 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
 
                   {/* Additional Requests */}
                   <div className="mt-4">
-                    <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
+                    <label
+                      htmlFor="quote-additionalRequests"
+                      className="block text-xs font-semibold text-[#4A2E1B] mb-1.5"
+                    >
                       추가 요청사항
                     </label>
                     {formData.inquiryType === '정기·반복 포장' && (
@@ -1047,6 +1324,7 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                       </p>
                     )}
                     <textarea
+                      id="quote-additionalRequests"
                       rows={4}
                       name="additionalRequests"
                       value={formData.additionalRequests}
@@ -1058,13 +1336,24 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                 </div>
 
                 {/* Section 3: Privacy Consent */}
-                <div className="p-4 rounded-xl bg-[#FAF5EC] border border-[#E8DEC8]">
-                  <label className="flex items-start gap-2.5 cursor-pointer">
+                <div
+                  className={`p-4 rounded-xl border transition-colors ${
+                    fieldErrors.agreePrivacy
+                      ? 'bg-rose-50/50 border-rose-400'
+                      : 'bg-[#FAF5EC] border-[#E8DEC8]'
+                  }`}
+                >
+                  <label htmlFor="quote-agree-privacy" className="flex items-start gap-2.5 cursor-pointer">
                     <input
+                      id="quote-agree-privacy"
                       type="checkbox"
                       name="agreePrivacy"
                       checked={formData.agreePrivacy}
                       onChange={handleInputChange}
+                      aria-invalid={Boolean(fieldErrors.agreePrivacy)}
+                      aria-describedby={
+                        fieldErrors.agreePrivacy ? 'quote-agree-privacy-error' : undefined
+                      }
                       className="mt-0.5 rounded text-[#5A3921] focus:ring-[#5A3921]"
                       required
                     />
@@ -1072,6 +1361,16 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                       <span className="font-semibold text-[#3E2716]">개인정보 수집 및 이용 동의 (필수):</span> 견적 상담 및 작업 일정 조율을 위해 기재된 업체명, 담당자명, 연락처, 이메일을 수집하며 상담 목적 종료 시까지 안전하게 보관됩니다.
                     </div>
                   </label>
+                  {fieldErrors.agreePrivacy && (
+                    <p
+                      id="quote-agree-privacy-error"
+                      role="alert"
+                      className="mt-2 text-xs text-rose-600 flex items-center gap-1"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{fieldErrors.agreePrivacy}</span>
+                    </p>
+                  )}
                 </div>
 
                 {/* Submit Button */}
