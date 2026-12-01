@@ -1123,9 +1123,22 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                   <h3 className="text-sm sm:text-base font-bold text-[#3E2716] mb-2">
                     Q. 굿즈는 언제 보내면 되나요?
                   </h3>
-                  <p className="text-xs sm:text-sm text-[#5C4433] leading-relaxed">
+                  <p className="text-xs sm:text-sm text-[#5C4433] leading-relaxed mb-3">
                     견적 문의와 상담을 통해 굿즈 구성, 포장 방식, 견적 및 작업 가능 일정을 먼저 협의·확정한 뒤에 발송해 주셔야 합니다. 입고 시에는 분실 및 오배송 방지를 위해 받는 사람 란에 [업체명 / 의뢰 건명 / 신나라패키지]를 기재해 인천광역시 부평구 주부토로 236 인천테크노밸리 U1 센터 D동 615호로 보내주시면 됩니다. (단순 보관이나 단순 택배 대행만 단독으로는 진행하지 않습니다.)
                   </p>
+                  <a
+                    href="/notices/hvfzBUDcGIOGzK485pM5"
+                    onClick={(e) => {
+                      if (onOpenNotice) {
+                        e.preventDefault();
+                        onOpenNotice('hvfzBUDcGIOGzK485pM5');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#5A3921] hover:text-[#3E2716] underline underline-offset-4 transition-colors"
+                  >
+                    <span>굿즈 입고·퀵서비스 납품 안내 보기</span>
+                    <span aria-hidden="true">→</span>
+                  </a>
                 </div>
 
                 {/* FAQ 2 */}
