@@ -17,6 +17,11 @@ import { AssetManagerModal } from './components/AssetManagerModal';
 import { GoogleSitesGuideModal } from './components/GoogleSitesGuideModal';
 import { KakaoChatButton } from './components/KakaoChatButton';
 import { KakaoConfigModal } from './components/KakaoConfigModal';
+import {
+  ADMIN_ROUTE_SEO,
+  STATIC_PUBLIC_ROUTES,
+  getCanonicalUrl,
+} from '../shared/seo.js';
 
 const DEFAULT_KAKAO_URL = 'https://pf.kakao.com/_CXxcmX';
 
@@ -97,6 +102,72 @@ export default function App() {
       // ignore
     }
   }, []);
+
+  useEffect(() => {
+    const setMetaTag = (attr: 'name' | 'property', key: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (el) el.setAttribute('content', content);
+    };
+
+    const setNoIndex = (noindex: boolean) => {
+      const existing = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+      if (noindex) {
+        if (existing) {
+          existing.setAttribute('content', 'noindex, nofollow');
+        } else {
+          const meta = document.createElement('meta');
+          meta.name = 'robots';
+          meta.content = 'noindex, nofollow';
+          document.head.appendChild(meta);
+        }
+      } else if (existing) {
+        existing.remove();
+      }
+    };
+
+    const routePath =
+      currentTab === 'notices' && selectedNoticeId
+        ? `/notices/${encodeURIComponent(selectedNoticeId)}`
+        : currentTab === 'home'
+        ? '/'
+        : `/${currentTab}`;
+
+    const canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+
+    if (currentTab === 'admin') {
+      document.title = ADMIN_ROUTE_SEO.title;
+      setMetaTag('name', 'description', ADMIN_ROUTE_SEO.description);
+      const canonicalUrl = getCanonicalUrl('/admin');
+      if (canonicalEl) canonicalEl.setAttribute('href', canonicalUrl);
+      setMetaTag('property', 'og:title', ADMIN_ROUTE_SEO.title);
+      setMetaTag('property', 'og:description', ADMIN_ROUTE_SEO.description);
+      setMetaTag('property', 'og:url', canonicalUrl);
+      setNoIndex(true);
+      return;
+    }
+
+    setNoIndex(false);
+
+    if (currentTab === 'notices' && selectedNoticeId) {
+      const noticeUrl = getCanonicalUrl(routePath);
+      if (canonicalEl) canonicalEl.setAttribute('href', noticeUrl);
+      setMetaTag('property', 'og:url', noticeUrl);
+      return;
+    }
+
+    const matched = STATIC_PUBLIC_ROUTES.find((r) => r.path === routePath);
+    if (matched) {
+      const canonicalUrl = getCanonicalUrl(matched.path);
+      document.title = matched.title;
+      setMetaTag('name', 'description', matched.description);
+      if (canonicalEl) canonicalEl.setAttribute('href', canonicalUrl);
+      setMetaTag('property', 'og:title', matched.title);
+      setMetaTag('property', 'og:description', matched.description);
+      setMetaTag('property', 'og:url', canonicalUrl);
+      setMetaTag('name', 'twitter:title', matched.title);
+      setMetaTag('name', 'twitter:description', matched.description);
+    }
+  }, [currentTab, selectedNoticeId]);
 
   const handleNavigate = (
     tab: PageTab,

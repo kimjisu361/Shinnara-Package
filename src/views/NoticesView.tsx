@@ -5,6 +5,7 @@ import {
   fetchPublicNoticeById,
   formatNoticeDate,
 } from '../lib/noticeService';
+import { buildNoticeExcerpt } from '../../shared/seo.js';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -93,6 +94,22 @@ export const NoticesView: React.FC<NoticesViewProps> = ({
       loadNoticeList();
     }
   }, [selectedNoticeId]);
+
+  useEffect(() => {
+    if (!selectedNoticeId || detailStatus !== 'ok' || !detailItem) return;
+    const noticeTitle = `${detailItem.title} | 신나라패키지 공지사항`;
+    const noticeDesc = buildNoticeExcerpt(detailItem.content);
+    document.title = noticeTitle;
+    const setMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (el) el.setAttribute('content', content);
+    };
+    setMeta('name', 'description', noticeDesc);
+    setMeta('property', 'og:title', noticeTitle);
+    setMeta('property', 'og:description', noticeDesc);
+    setMeta('name', 'twitter:title', noticeTitle);
+    setMeta('name', 'twitter:description', noticeDesc);
+  }, [selectedNoticeId, detailStatus, detailItem]);
 
   // Detail Mode (/notices/:id)
   if (selectedNoticeId) {

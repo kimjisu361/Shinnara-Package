@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ArchiveItem, PageTab } from '../types';
 import { ArrowUpRight, X, PackageSearch, AlertCircle, RefreshCw, ChevronRight } from 'lucide-react';
 import { fetchPublicPortfolioDetailed, mapPortfolioToArchiveItem } from '../lib/portfolioService';
@@ -12,35 +12,53 @@ type ArchiveFilter = '전체' | '포토카드·지류' | '굿즈 세트' | '기�
 
 const FILTER_TABS: ArchiveFilter[] = ['전체', '포토카드·지류', '굿즈 세트', '기타 굿즈'];
 
+const UNCLASSIFIED_CATEGORIES = new Set(['', '미분류', 'NONE', 'NULL', 'UNDEFINED']);
+
+const matchesGoodsSetKeywords = (textUpper: string): boolean =>
+  textUpper.includes('GOODS SET') ||
+  textUpper.includes('굿즈 세트') ||
+  textUpper.includes('SPECIAL BENEFITS') ||
+  textUpper.includes('SPECIAL BENEFIT') ||
+  textUpper.includes('BENEFIT') ||
+  textUpper.includes('KIT') ||
+  textUpper.includes('세트') ||
+  textUpper.includes('특전') ||
+  /\bSET\b/.test(textUpper);
+
+const matchesPhotocardPaperKeywords = (textUpper: string): boolean =>
+  textUpper.includes('PHOTOCARD') ||
+  textUpper.includes('OPP') ||
+  textUpper.includes('SLEEVE') ||
+  textUpper.includes('POSTCARD') ||
+  textUpper.includes('PAPER') ||
+  textUpper.includes('포토카드') ||
+  textUpper.includes('지류') ||
+  textUpper.includes('엽서') ||
+  textUpper.includes('스티커') ||
+  textUpper.includes('슬리브');
+
 const getArchiveFilterGroup = (item: ArchiveItem): Exclude<ArchiveFilter, '전체'> => {
-  const cat = (item.category || '').trim().toUpperCase();
-  const titleAndGoods = `${item.title || ''} ${item.goodsType || ''}`.toUpperCase();
-  if (
-    cat.includes('PHOTOCARD') ||
-    cat.includes('OPP') ||
-    cat.includes('SLEEVE') ||
-    cat.includes('POSTCARD') ||
-    cat.includes('PAPER') ||
-    cat.includes('포토카드') ||
-    cat.includes('지류') ||
-    cat.includes('엽서') ||
-    cat.includes('스티커') ||
-    cat.includes('슬리브') ||
-    titleAndGoods.includes('엽서') ||
-    titleAndGoods.includes('스티커')
-  ) {
-    return '포토카드·지류';
+  const catUpper = (item.category || '').trim().toUpperCase();
+
+  // 1. Prioritize admin-assigned category when present
+  if (!UNCLASSIFIED_CATEGORIES.has(catUpper)) {
+    if (matchesGoodsSetKeywords(catUpper)) {
+      return '굿즈 세트';
+    }
+    if (matchesPhotocardPaperKeywords(catUpper)) {
+      return '포토카드·지류';
+    }
+    return '기타 굿즈';
   }
-  if (
-    cat.includes('GOODS SET') ||
-    cat.includes('SET') ||
-    cat.includes('SPECIAL BENEFITS') ||
-    cat.includes('BENEFIT') ||
-    cat.includes('KIT') ||
-    cat.includes('세트') ||
-    cat.includes('특전')
-  ) {
+
+  // 2. Keyword fallback ONLY for legacy/unclassified items without a category
+  //    Check '굿즈 세트' before '포토카드·지류' so sticker-included goods sets map to '굿즈 세트'
+  const fallbackText = `${item.title || ''} ${item.goodsType || ''} ${item.packMethod || ''}`.toUpperCase();
+  if (matchesGoodsSetKeywords(fallbackText)) {
     return '굿즈 세트';
+  }
+  if (matchesPhotocardPaperKeywords(fallbackText)) {
+    return '포토카드·지류';
   }
   return '기타 굿즈';
 };
@@ -51,6 +69,36 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
   const [errorReason, setErrorReason] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<ArchiveFilter>('전체');
   const [activeModalItem, setActiveModalItem] = useState<ArchiveItem | null>(null);
+  const lastTriggerButtonRef = useRef<HTMLButtonElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const closeModal = useCallback(() => {
+    setActiveModalItem(null);
+    window.requestAnimationFrame(() => {
+      lastTriggerButtonRef.current?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!activeModalItem) return;
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      closeButtonRef.current?.focus();
+    });
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModal();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeModalItem, closeModal]);
 
   const loadItems = async () => {
     setStatus('loading');
@@ -207,7 +255,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => setActiveModalItem(item)}
+                      onClick={(e) => {
+                        lastTriggerButtonRef.current = e.currentTarget;
+                        setActiveModalItem(item);
+                      }}
                       className={`group text-left rounded-xl p-6 sm:p-7 border transition-all flex flex-col justify-between cursor-pointer ${
                         isButterHighlight
                           ? 'bg-[#FAF0CA] border-[#E2CF91] hover:border-[#B99E76]'
@@ -267,20 +318,27 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({ onNavigate }) => {
         {activeModalItem && (
           <div
             className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => setActiveModalItem(null)}
+            onClick={closeModal}
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="archive-modal-title"
               className="bg-[#FDFBF7] rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl border border-[#E8DEC8] animate-in zoom-in-95 duration-150"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6 border-b border-[#E8DEC8] flex items-start justify-between gap-4 bg-[#FAF5EC]">
-                <h3 className="text-xl font-bold text-[#3E2716] leading-snug break-words">
+                <h3
+                  id="archive-modal-title"
+                  className="text-xl font-bold text-[#3E2716] leading-snug break-words"
+                >
                   {activeModalItem.title}
                 </h3>
                 <button
+                  ref={closeButtonRef}
                   type="button"
-                  onClick={() => setActiveModalItem(null)}
-                  className="p-1.5 text-[#705847] hover:text-[#3E2716] hover:bg-[#FAF0CA]/60 rounded-lg shrink-0 cursor-pointer"
+                  onClick={closeModal}
+                  className="p-1.5 text-[#705847] hover:text-[#3E2716] hover:bg-[#FAF0CA]/60 rounded-lg shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#5A3921]/40"
                   aria-label="상세 창 닫기"
                 >
                   <X className="w-5 h-5" />

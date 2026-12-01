@@ -31,6 +31,102 @@
   force = true
 
 [[redirects]]
+  from = "/sitemap.xml"
+  to = "/.netlify/functions/sitemap"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/services"
+  to = "/services.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/services/"
+  to = "/services.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/archive"
+  to = "/archive.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/archive/"
+  to = "/archive.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/process"
+  to = "/process.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/process/"
+  to = "/process.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/notices"
+  to = "/notices.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/notices/"
+  to = "/notices.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/notices/*"
+  to = "/.netlify/functions/notice-page"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/location"
+  to = "/location.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/location/"
+  to = "/location.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/quote"
+  to = "/quote.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/quote/"
+  to = "/quote.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/admin"
+  to = "/admin.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/admin/"
+  to = "/admin.html"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

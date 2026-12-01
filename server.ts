@@ -1,7 +1,14 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import type { Request, Response } from 'express';
+import {
+  applySeoToHtml,
+  buildSitemapXml,
+  fetchPublicNoticesForSitemap,
+  resolveRouteSeoMetadata,
+} from './shared/seo.js';
 import {
   verifyAdminToken,
   parseMultipartImageForm,
@@ -313,18 +320,67 @@ async function startServer(): Promise<void> {
     });
   });
 
+  // Dynamic public sitemap.xml (excludes /admin and unpublished notices)
+  app.get('/sitemap.xml', async (_req: Request, res: Response) => {
+    try {
+      const notices = await fetchPublicNoticesForSitemap();
+      const xml = buildSitemapXml(notices);
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+      res.setHeader('X-Robots-Tag', 'noindex');
+      res.status(200).send(xml);
+    } catch {
+      const xml = buildSitemapXml([]);
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.status(200).send(xml);
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
+    const rootIndexPath = path.resolve(import.meta.dirname, 'index.html');
+
     app.use(vite.middlewares);
+
+    app.get('*', async (req: Request, res: Response, next: express.NextFunction) => {
+      try {
+        const reqPath = req.path || '/';
+        if (
+          reqPath.startsWith('/api/') ||
+          reqPath.startsWith('/@') ||
+          reqPath.startsWith('/src/') ||
+          reqPath.startsWith('/node_modules/') ||
+          Boolean(path.extname(reqPath))
+        ) {
+          return next();
+        }
+        const url = req.originalUrl || '/';
+        const rawTemplate = fs.readFileSync(rootIndexPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(url, rawTemplate);
+        const { statusCode, meta } = await resolveRouteSeoMetadata(reqPath);
+        const finalHtml = applySeoToHtml(transformed, meta);
+        res.status(statusCode).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(finalHtml);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distPath = path.resolve(import.meta.dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    const distIndexPath = path.join(distPath, 'index.html');
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', async (req: Request, res: Response) => {
+      try {
+        const baseHtml = fs.readFileSync(distIndexPath, 'utf8');
+        const { statusCode, meta } = await resolveRouteSeoMetadata(req.path);
+        const finalHtml = applySeoToHtml(baseHtml, meta);
+        res.status(statusCode).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(finalHtml);
+      } catch {
+        res.sendFile(distIndexPath);
+      }
     });
   }
 
