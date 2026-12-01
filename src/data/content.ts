@@ -23,9 +23,10 @@ export const BRAND_INFO = {
   ],
   business: {
     regNumber: '568-04-03215', // 사업자등록번호
-    addressJibun: '인천광역시 부평구 갈산동 94번지 인천테크노밸리유1센터 제6층 제디동615호',
+    address: '인천광역시 부평구 주부토로 236 인천테크노밸리 U1 센터 D동 615호',
+    addressJibun: '인천광역시 부평구 주부토로 236 인천테크노밸리 U1 센터 D동 615호',
     addressRoad: '인천광역시 부평구 주부토로 236 인천테크노밸리 U1 센터 D동 615호',
-    building: '인천테크노밸리U1센터 제6층 D동 615호',
+    building: '인천테크노밸리 U1 센터 D동 6층 615호',
     postalCode: '21315',
     subway: '인천 1호선 갈산역 2번 출구 (도보 약 10~12분)',
     car: '경인고속도로 부평IC 진출 3분 거리 (방문객 및 화물 하역 전용 주차 공간 완비)',
@@ -34,8 +35,8 @@ export const BRAND_INFO = {
     email: 'ares361@naver.com',
     phone: '010-4591-0334',
     tel: 'tel:01045910334',
-    naverMapUrl: 'https://map.naver.com/p/search/%EC%9D%B8%EC%B2%9C%EA%B4%91%EC%97%AD%EC%8B%9C%20%EB%B6%80%ED%8F%89%EA%B5%AC%20%EA%B0%88%EC%82%B0%EB%8F%99%2094',
-    kakaoMapUrl: 'https://map.kakao.com/link/search/%EC%9D%B8%EC%B2%9C%EA%B4%91%EC%97%AD%EC%8B%9C%20%EB%B6%80%ED%8F%89%EA%B5%AC%20%EA%B0%88%EC%82%B0%EB%8F%99%2094%20%EC%9D%B8%EC%B2%9C%ED%85%8C%ED%81%AC%EB%85%B8%EB%B0%B8%EB%A6%ACU1%EC%84%BC%ED%84%B0'
+    naverMapUrl: 'https://map.naver.com/p/search/%EC%9D%B8%EC%B2%9C%EA%B4%91%EC%97%AD%EC%8B%9C%20%EB%B6%80%ED%8F%89%EA%B5%AC%20%EC%A3%BC%EB%B6%80%ED%86%A0%EB%A1%9C%20236%20%EC%9D%B8%EC%B2%9C%ED%85%8C%ED%81%AC%EB%85%B8%EB%B0%B8%EB%A6%AC%20U1%20%EC%84%BC%ED%84%B0%20D%EB%8F%99',
+    kakaoMapUrl: 'https://map.kakao.com/link/search/%EC%9D%B8%EC%B2%9C%EA%B4%91%EC%97%AD%EC%8B%9C%20%EB%B6%80%ED%8F%89%EA%B5%AC%20%EC%A3%BC%EB%B6%80%ED%86%A0%EB%A1%9C%20236%20%EC%9D%B8%EC%B2%9C%ED%85%8C%ED%81%AC%EB%85%B8%EB%B0%B8%EB%A6%AC%20U1%20%EC%84%BC%ED%84%B0%20D%EB%8F%99'
   }
 };
 
@@ -206,7 +207,14 @@ export const PROCESS_STEPS = [
     enTitle: 'PACKING',
     krTitle: '포장 작업 진행',
     description: '합의된 조건에 따라 포장 작업을 진행합니다.',
-    detailText: '정돈된 스튜디오 환경에서 전담 인력이 지문 방지 장갑 착용 후 정밀하게 포장을 진행하며, 완료 후 안전하게 포장하여 출고합니다.'
+    detailText: '정돈된 스튜디오 환경에서 전담 인력이 지문 방지 장갑 착용 후 정밀하게 포장을 진행하며, 검수 과정을 거쳐 출고 준비를 마칩니다.'
+  },
+  {
+    num: '05',
+    enTitle: 'QUICK DELIVERY',
+    krTitle: '퀵서비스 납품',
+    description: '포장 완료 후 퀵서비스로 납품합니다.',
+    detailText: '포장 완료 후 퀵서비스로 납품합니다. 납품 장소와 희망 시간을 알려주시면 배송 일정과 비용을 안내해 드립니다. 퀵 비용은 포장 작업비와 별도입니다.'
   }
 ];
 

@@ -43,6 +43,8 @@ export interface ArchiveItem {
   accentColor?: string;
   imageUrl?: string;
   order?: number;
+  workMonth?: string;
+  quantityLabel?: string;
   is_published?: boolean;
   is_deleted?: boolean;
   createdAt?: string;
@@ -56,6 +58,8 @@ export interface PortfolioItem {
   goodsType: string;
   packMethod: string;
   description: string;
+  workMonth?: string;
+  quantityLabel?: string;
   imageUrl?: string;
   imagePath?: string;
   cloudinaryPublicId?: string;
@@ -82,6 +86,7 @@ export interface NoticeItem {
 }
 
 export interface QuoteFormData {
+  inquiryType: '일반 포장' | '정기·반복 포장';
   companyName: string;
   contactName: string;
   phone: string;

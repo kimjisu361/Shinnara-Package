@@ -295,6 +295,8 @@ export const syncPortfolioImageVisibility = async (params: {
  */
 export const normalizePortfolioItem = (id: string, data: any): PortfolioItem => {
   const isLegacy = data.is_published === undefined || data.is_deleted === undefined;
+  const rawWorkMonth = data.workMonth || data.workDate || data.workedAt || '';
+  const rawQty = data.quantityLabel || data.quantity || '';
 
   return {
     id,
@@ -303,6 +305,10 @@ export const normalizePortfolioItem = (id: string, data: any): PortfolioItem => 
     goodsType: String(data.goodsType || ''),
     packMethod: String(data.packMethod || ''),
     description: String(data.description || ''),
+    workMonth: typeof rawWorkMonth === 'string' && rawWorkMonth.trim() ? rawWorkMonth.trim() : undefined,
+    quantityLabel: typeof rawQty === 'string' || typeof rawQty === 'number'
+      ? (String(rawQty).trim() || undefined)
+      : undefined,
     imageUrl: data.imageUrl ? String(data.imageUrl).trim() : undefined,
     imagePath: data.imagePath ? String(data.imagePath).trim() : undefined,
     cloudinaryPublicId: data.cloudinaryPublicId ? String(data.cloudinaryPublicId).trim() : undefined,
@@ -726,8 +732,10 @@ export const mapPortfolioToArchiveItem = (item: PortfolioItem): ArchiveItem => {
     goodsType: item.goodsType,
     packMethod: item.packMethod,
     description: item.description,
+    workMonth: item.workMonth,
+    quantityLabel: item.quantityLabel,
     isSample: !item.imageUrl,
-    accentColor: '#8B6CF6',
+    accentColor: '#4A2E1B',
     imageUrl: item.imageUrl,
     order: item.order,
     is_published: item.is_published,

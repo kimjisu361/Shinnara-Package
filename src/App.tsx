@@ -2,13 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { PageTab, CustomAssets } from './types';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
-import { IntroSection } from './components/IntroSection';
-import { ServiceSection } from './components/ServiceSection';
-import { PackagingArchiveSection } from './components/PackagingArchiveSection';
-import { ProcessSection } from './components/ProcessSection';
+import { HomeBodySection } from './components/HomeBodySection';
 import { NoticeStrip } from './components/NoticeStrip';
 import { LocationStrip } from './components/LocationStrip';
-import { FinalCtaSection } from './components/FinalCtaSection';
 import { Footer } from './components/Footer';
 import { ServicesView } from './views/ServicesView';
 import { ArchiveView } from './views/ArchiveView';
@@ -21,7 +17,6 @@ import { AssetManagerModal } from './components/AssetManagerModal';
 import { GoogleSitesGuideModal } from './components/GoogleSitesGuideModal';
 import { KakaoChatButton } from './components/KakaoChatButton';
 import { KakaoConfigModal } from './components/KakaoConfigModal';
-import { ArrowUpRight } from 'lucide-react';
 
 const DEFAULT_KAKAO_URL = 'https://pf.kakao.com/_CXxcmX';
 
@@ -30,7 +25,6 @@ interface RouteState {
   noticeId: string | null;
 }
 
-// Helper to determine initial route from URL pathname or hash
 const getRouteFromLocation = (): RouteState => {
   if (typeof window !== 'undefined') {
     const rawPath = window.location.pathname;
@@ -64,6 +58,8 @@ export default function App() {
   const initialRoute = getRouteFromLocation();
   const [currentTab, setCurrentTab] = useState<PageTab>(initialRoute.tab);
   const [selectedNoticeId, setSelectedNoticeId] = useState<string | null>(initialRoute.noticeId);
+  const [quoteScrollTarget, setQuoteScrollTarget] = useState<string | null>(null);
+  const [quoteInquiryType, setQuoteInquiryType] = useState<'일반 포장' | '정기·반복 포장'>('일반 포장');
   const [isAssetModalOpen, setIsAssetModalOpen] = useState<boolean>(false);
   const [isGoogleSitesModalOpen, setIsGoogleSitesModalOpen] = useState<boolean>(false);
   const [isKakaoModalOpen, setIsKakaoModalOpen] = useState<boolean>(false);
@@ -71,7 +67,6 @@ export default function App() {
     kakaoChannelUrl: DEFAULT_KAKAO_URL,
   });
 
-  // Handle browser back/forward buttons
   useEffect(() => {
     const handlePopState = () => {
       const next = getRouteFromLocation();
@@ -82,7 +77,6 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Load any previously saved custom assets (logo, puppy, hero)
   useEffect(() => {
     try {
       const saved = localStorage.getItem('sinnara_assets');
@@ -98,21 +92,36 @@ export default function App() {
     }
   }, []);
 
-  const handleNavigate = (tab: PageTab) => {
+  const handleNavigate = (
+    tab: PageTab,
+    options?: { scrollTo?: string; inquiryType?: '일반 포장' | '정기·반복 포장' }
+  ) => {
     setCurrentTab(tab);
     setSelectedNoticeId(null);
+    setQuoteScrollTarget(options?.scrollTo || null);
+    if (options?.inquiryType) {
+      setQuoteInquiryType(options.inquiryType);
+    } else if (tab === 'quote') {
+      setQuoteInquiryType('일반 포장');
+    }
+
     if (typeof window !== 'undefined' && window.history?.pushState) {
       const newPath = tab === 'home' ? '/' : `/${tab}`;
       if (window.location.pathname !== newPath) {
         window.history.pushState(null, '', newPath);
       }
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (!options?.scrollTo) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const handleSelectNotice = (noticeId: string | null) => {
     setCurrentTab('notices');
     setSelectedNoticeId(noticeId);
+    setQuoteScrollTarget(null);
+
     if (typeof window !== 'undefined' && window.history?.pushState) {
       const newPath = noticeId ? `/notices/${encodeURIComponent(noticeId)}` : '/notices';
       if (window.location.pathname !== newPath) {
@@ -123,11 +132,11 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#292532] selection:bg-[#E9E1FF] selection:text-[#514078]">
+    <div className="min-h-screen flex flex-col bg-[#FDFBF7] text-[#3E2716] selection:bg-[#FAF0CA] selection:text-[#3E2716]">
       {/* Top Bar Header */}
       <Header
         currentTab={currentTab}
-        onSelectTab={handleNavigate}
+        onSelectTab={(tab) => handleNavigate(tab)}
         customAssets={customAssets}
       />
 
@@ -136,55 +145,55 @@ export default function App() {
         {currentTab === 'home' && (
           <>
             <HeroSection
-              onNavigate={handleNavigate}
+              onNavigate={(tab) => handleNavigate(tab)}
               customHeroImage={customAssets.heroImage}
             />
-            <IntroSection />
-            <ServiceSection onNavigate={handleNavigate} />
-            <PackagingArchiveSection onNavigate={handleNavigate} />
-            <ProcessSection onNavigate={handleNavigate} />
+            <HomeBodySection onNavigate={handleNavigate} />
             <NoticeStrip
-              onNavigate={handleNavigate}
+              onNavigate={(tab) => handleNavigate(tab)}
               onSelectNotice={(noticeId) => handleSelectNotice(noticeId)}
             />
-            <LocationStrip onNavigate={handleNavigate} />
-            <FinalCtaSection onNavigate={handleNavigate} />
+            <LocationStrip onNavigate={(tab) => handleNavigate(tab)} />
           </>
         )}
 
         {currentTab === 'services' && (
-          <ServicesView onNavigate={handleNavigate} />
+          <ServicesView onNavigate={(tab) => handleNavigate(tab)} />
         )}
 
         {currentTab === 'archive' && (
-          <ArchiveView onNavigate={handleNavigate} />
+          <ArchiveView onNavigate={(tab) => handleNavigate(tab)} />
         )}
 
         {currentTab === 'process' && (
-          <HowItWorksView onNavigate={handleNavigate} />
+          <HowItWorksView onNavigate={(tab) => handleNavigate(tab)} />
         )}
 
         {currentTab === 'notices' && (
           <NoticesView
             selectedNoticeId={selectedNoticeId}
             onSelectNotice={handleSelectNotice}
-            onNavigate={handleNavigate}
+            onNavigate={(tab) => handleNavigate(tab)}
           />
         )}
 
         {currentTab === 'location' && (
-          <LocationView onNavigate={handleNavigate} />
+          <LocationView onNavigate={(tab) => handleNavigate(tab)} />
         )}
 
         {currentTab === 'quote' && (
           <QuoteView
             kakaoChannelUrl={customAssets.kakaoChannelUrl}
+            scrollTarget={quoteScrollTarget}
+            onScrollTargetConsumed={() => setQuoteScrollTarget(null)}
+            initialInquiryType={quoteInquiryType}
+            onOpenNotice={(noticeId) => handleSelectNotice(noticeId)}
           />
         )}
 
         {currentTab === 'admin' && (
           <AdminView
-            onNavigate={handleNavigate}
+            onNavigate={(tab) => handleNavigate(tab)}
             onOpenAssetManager={() => setIsAssetModalOpen(true)}
             onOpenKakaoConfig={() => setIsKakaoModalOpen(true)}
             onOpenGoogleSitesGuide={() => setIsGoogleSitesModalOpen(true)}
@@ -193,14 +202,10 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <Footer
-        onNavigate={handleNavigate}
-      />
+      <Footer onNavigate={(tab) => handleNavigate(tab)} />
 
-      {/* Floating KakaoTalk 1:1 Consultation Button (Responsive PC & Mobile) */}
-      <KakaoChatButton
-        kakaoChannelUrl={customAssets.kakaoChannelUrl}
-      />
+      {/* Floating KakaoTalk 1:1 Consultation Button (Bottom-Right on PC & Mobile, zero overlap) */}
+      <KakaoChatButton kakaoChannelUrl={customAssets.kakaoChannelUrl} />
 
       {/* Modals */}
       <KakaoConfigModal
@@ -229,20 +234,6 @@ export default function App() {
         isOpen={isGoogleSitesModalOpen}
         onClose={() => setIsGoogleSitesModalOpen(false)}
       />
-
-      {/* Floating Quick Action CTA for mobile/tablet when not on quote or admin page */}
-      {currentTab !== 'quote' && currentTab !== 'admin' && (
-        <div className="sm:hidden fixed bottom-4 right-4 z-30">
-          <button
-            onClick={() => handleNavigate('quote')}
-            className="flex items-center gap-1.5 px-4 py-2.5 bg-[#8B6CF6] text-white text-xs font-bold rounded-full shadow-lg shadow-purple-900/20 active:scale-95 transition-transform"
-            aria-label="견적 문의하기"
-          >
-            <span>견적 문의</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
     </div>
   );
 }
