@@ -33,8 +33,10 @@ import {
   Image as ImageIcon,
   MessageCircle,
   Code2,
+  Megaphone,
 } from 'lucide-react';
 import { PortfolioManager } from '../components/admin/PortfolioManager';
+import { NoticeManager } from '../components/admin/NoticeManager';
 
 interface AdminViewProps {
   onNavigate: (tab: PageTab) => void;
@@ -53,8 +55,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [currentUser, setCurrentUser] = useState<AdminUser | null>(null);
   const [idToken, setIdToken] = useState<string>('');
 
-  // Admin Sub-Tab: 'portfolio' | 'settings' | 'security'
-  const [adminTab, setAdminTab] = useState<'portfolio' | 'settings' | 'security'>('portfolio');
+  // Admin Sub-Tab: 'portfolio' | 'notices' | 'settings' | 'security'
+  const [adminTab, setAdminTab] = useState<'portfolio' | 'notices' | 'settings' | 'security'>('portfolio');
 
   // Login form state
   const [emailInput, setEmailInput] = useState<string>(ADMIN_ALLOWED_EMAIL);
@@ -645,6 +647,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <span>작업 사례 (포트폴리오) 관리</span>
               </button>
               <button
+                onClick={() => setAdminTab('notices')}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                  adminTab === 'notices'
+                    ? 'bg-[#8B6CF6] text-white shadow-sm'
+                    : 'bg-white text-[#514078] border border-[#E8E3F0] hover:bg-[#F7F4FF]'
+                }`}
+              >
+                <Megaphone className="w-4 h-4" />
+                <span>공지사항 관리</span>
+              </button>
+              <button
                 onClick={() => setAdminTab('settings')}
                 className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all ${
                   adminTab === 'settings'
@@ -671,6 +684,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
             {/* Tab 1: Portfolio Management - ONLY rendered when strictly authorized */}
             {adminTab === 'portfolio' && (
               <PortfolioManager
+                adminEmail={currentUser.email}
+                emailVerified={currentUser.emailVerified}
+              />
+            )}
+
+            {/* Tab 2: Notice Management - ONLY rendered when strictly authorized */}
+            {adminTab === 'notices' && (
+              <NoticeManager
                 adminEmail={currentUser.email}
                 emailVerified={currentUser.emailVerified}
               />

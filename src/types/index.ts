@@ -1,4 +1,4 @@
-export type PageTab = 'home' | 'services' | 'archive' | 'process' | 'location' | 'quote' | 'admin';
+export type PageTab = 'home' | 'services' | 'archive' | 'process' | 'notices' | 'location' | 'quote' | 'admin';
 
 export interface AdminUser {
   uid: string;
@@ -67,6 +67,18 @@ export interface PortfolioItem {
   isLegacyDocument?: boolean; // True if document was missing is_published or is_deleted fields in Firestore
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface NoticeItem {
+  id: string;
+  category: string;
+  title: string;
+  content: string;
+  is_published: boolean;
+  is_pinned: boolean;
+  publishedAt: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface QuoteFormData {

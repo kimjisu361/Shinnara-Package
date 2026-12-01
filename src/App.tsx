@@ -6,12 +6,14 @@ import { IntroSection } from './components/IntroSection';
 import { ServiceSection } from './components/ServiceSection';
 import { PackagingArchiveSection } from './components/PackagingArchiveSection';
 import { ProcessSection } from './components/ProcessSection';
+import { NoticeStrip } from './components/NoticeStrip';
 import { LocationStrip } from './components/LocationStrip';
 import { FinalCtaSection } from './components/FinalCtaSection';
 import { Footer } from './components/Footer';
 import { ServicesView } from './views/ServicesView';
 import { ArchiveView } from './views/ArchiveView';
 import { HowItWorksView } from './views/HowItWorksView';
+import { NoticesView } from './views/NoticesView';
 import { LocationView } from './views/LocationView';
 import { QuoteView } from './views/QuoteView';
 import { AdminView } from './views/AdminView';
@@ -23,23 +25,45 @@ import { ArrowUpRight } from 'lucide-react';
 
 const DEFAULT_KAKAO_URL = 'https://pf.kakao.com/_CXxcmX';
 
-// Helper to determine initial tab from URL pathname or hash
-const getInitialTab = (): PageTab => {
+interface RouteState {
+  tab: PageTab;
+  noticeId: string | null;
+}
+
+// Helper to determine initial route from URL pathname or hash
+const getRouteFromLocation = (): RouteState => {
   if (typeof window !== 'undefined') {
-    const path = window.location.pathname.toLowerCase();
-    const hash = window.location.hash.toLowerCase();
-    if (path === '/admin' || hash === '#admin') return 'admin';
-    if (path === '/quote' || hash === '#quote') return 'quote';
-    if (path === '/services' || hash === '#services') return 'services';
-    if (path === '/archive' || hash === '#archive') return 'archive';
-    if (path === '/process' || hash === '#process') return 'process';
-    if (path === '/location' || hash === '#location') return 'location';
+    const rawPath = window.location.pathname;
+    const path = rawPath.toLowerCase();
+    const rawHash = window.location.hash;
+    const hash = rawHash.toLowerCase();
+
+    if (path === '/admin' || hash === '#admin') return { tab: 'admin', noticeId: null };
+    if (path === '/quote' || hash === '#quote') return { tab: 'quote', noticeId: null };
+    if (path === '/services' || hash === '#services') return { tab: 'services', noticeId: null };
+    if (path === '/archive' || hash === '#archive') return { tab: 'archive', noticeId: null };
+    if (path === '/process' || hash === '#process') return { tab: 'process', noticeId: null };
+    if (path === '/location' || hash === '#location') return { tab: 'location', noticeId: null };
+
+    if (path === '/notices' || path === '/notices/' || hash === '#notices') {
+      return { tab: 'notices', noticeId: null };
+    }
+    if (path.startsWith('/notices/')) {
+      const slug = decodeURIComponent(rawPath.slice('/notices/'.length)).split('/')[0] || '';
+      return { tab: 'notices', noticeId: slug || null };
+    }
+    if (hash.startsWith('#notices/')) {
+      const slug = decodeURIComponent(rawHash.slice('#notices/'.length)).split('/')[0] || '';
+      return { tab: 'notices', noticeId: slug || null };
+    }
   }
-  return 'home';
+  return { tab: 'home', noticeId: null };
 };
 
 export default function App() {
-  const [currentTab, setCurrentTab] = useState<PageTab>(getInitialTab);
+  const initialRoute = getRouteFromLocation();
+  const [currentTab, setCurrentTab] = useState<PageTab>(initialRoute.tab);
+  const [selectedNoticeId, setSelectedNoticeId] = useState<string | null>(initialRoute.noticeId);
   const [isAssetModalOpen, setIsAssetModalOpen] = useState<boolean>(false);
   const [isGoogleSitesModalOpen, setIsGoogleSitesModalOpen] = useState<boolean>(false);
   const [isKakaoModalOpen, setIsKakaoModalOpen] = useState<boolean>(false);
@@ -50,7 +74,9 @@ export default function App() {
   // Handle browser back/forward buttons
   useEffect(() => {
     const handlePopState = () => {
-      setCurrentTab(getInitialTab());
+      const next = getRouteFromLocation();
+      setCurrentTab(next.tab);
+      setSelectedNoticeId(next.noticeId);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -74,8 +100,21 @@ export default function App() {
 
   const handleNavigate = (tab: PageTab) => {
     setCurrentTab(tab);
+    setSelectedNoticeId(null);
     if (typeof window !== 'undefined' && window.history?.pushState) {
       const newPath = tab === 'home' ? '/' : `/${tab}`;
+      if (window.location.pathname !== newPath) {
+        window.history.pushState(null, '', newPath);
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectNotice = (noticeId: string | null) => {
+    setCurrentTab('notices');
+    setSelectedNoticeId(noticeId);
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      const newPath = noticeId ? `/notices/${encodeURIComponent(noticeId)}` : '/notices';
       if (window.location.pathname !== newPath) {
         window.history.pushState(null, '', newPath);
       }
@@ -104,6 +143,10 @@ export default function App() {
             <ServiceSection onNavigate={handleNavigate} />
             <PackagingArchiveSection onNavigate={handleNavigate} />
             <ProcessSection onNavigate={handleNavigate} />
+            <NoticeStrip
+              onNavigate={handleNavigate}
+              onSelectNotice={(noticeId) => handleSelectNotice(noticeId)}
+            />
             <LocationStrip onNavigate={handleNavigate} />
             <FinalCtaSection onNavigate={handleNavigate} />
           </>
@@ -119,6 +162,14 @@ export default function App() {
 
         {currentTab === 'process' && (
           <HowItWorksView onNavigate={handleNavigate} />
+        )}
+
+        {currentTab === 'notices' && (
+          <NoticesView
+            selectedNoticeId={selectedNoticeId}
+            onSelectNotice={handleSelectNotice}
+            onNavigate={handleNavigate}
+          />
         )}
 
         {currentTab === 'location' && (

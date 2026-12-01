@@ -137,6 +137,14 @@ export const Footer: React.FC<FooterProps> = ({
               </li>
               <li>
                 <button
+                  onClick={() => onNavigate('notices')}
+                  className="hover:text-[#8B6CF6] transition-colors"
+                >
+                  공지사항 (Notice)
+                </button>
+              </li>
+              <li>
+                <button
                   onClick={() => onNavigate('location')}
                   className="hover:text-[#8B6CF6] transition-colors font-medium text-[#514078] flex items-center gap-1"
                 >

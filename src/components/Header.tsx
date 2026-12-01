@@ -20,6 +20,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'services', labelKr: '포장 서비스', labelEn: 'SERVICES' },
     { id: 'archive', labelKr: '작업 사례', labelEn: 'ARCHIVE' },
     { id: 'process', labelKr: '진행 안내', labelEn: 'HOW IT WORKS' },
+    { id: 'notices', labelKr: '공지사항', labelEn: 'NOTICE' },
     { id: 'location', labelKr: '찾아오는 길', labelEn: 'LOCATION' },
     { id: 'quote', labelKr: '견적 문의', labelEn: 'GET A QUOTE' },
   ];
@@ -96,7 +97,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Zone 2: Navigation Links (Single-Line, Desktop) */}
-        <nav className="hidden md:flex items-center gap-7 lg:gap-8 text-sm font-medium">
+        <nav className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium">
           {navItems.map((item) => {
             const isActive = currentTab === item.id;
             return (

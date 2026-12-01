@@ -36,6 +36,49 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // Notice Board (공지사항)
+    // - get (단일 문서 조회): 관리자이거나 공개 상태(is_published == true)인 문서만 허용
+    // - list (목록 쿼리): 관리자이거나 공개 공지 필터(is_published == true)를 만족하는 경우만 허용
+    // - create, update, delete: 이메일 인증이 완료된 지정 관리자만 허용 + 스키마/ID 검증
+    function isValidNoticeId(noticeId) {
+      return noticeId is string && noticeId.matches('^[a-zA-Z0-9_\\-]{1,128}$');
+    }
+
+    function isValidNotice(data) {
+      return data.keys().hasAll(['category', 'title', 'content', 'is_published', 'is_pinned', 'publishedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['category', 'title', 'content', 'is_published', 'is_pinned', 'publishedAt', 'createdAt', 'updatedAt'])
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 10000
+        && data.is_published is bool
+        && data.is_pinned is bool
+        && data.publishedAt is string && data.publishedAt.size() >= 10 && data.publishedAt.size() <= 40
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40;
+    }
+
+    match /notices/{noticeId} {
+      allow get: if isAdmin() || (
+        resource != null &&
+        'is_published' in resource.data && resource.data.is_published == true
+      );
+
+      allow list: if isAdmin() || (
+        resource.data.is_published == true
+      );
+
+      allow create: if isAdmin()
+        && isValidNoticeId(noticeId)
+        && isValidNotice(request.resource.data);
+
+      allow update: if isAdmin()
+        && isValidNoticeId(noticeId)
+        && isValidNotice(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['category', 'title', 'content', 'is_published', 'is_pinned', 'publishedAt', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidNoticeId(noticeId);
+    }
+
     // Default catch-all: deny all other collections
     // (미사용 content, settings, revisions 컬렉션을 포함한 모든 접근 기본 차단)
     match /{document=**} {
