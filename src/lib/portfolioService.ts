@@ -12,6 +12,7 @@ import {
 import { db, auth, firebaseConfig, isFirebaseConfigured, ADMIN_ALLOWED_EMAIL } from './firebase';
 import { PortfolioItem, ArchiveItem } from '../types';
 import { ARCHIVE_SAMPLES } from '../data/content';
+import { formatPublicPortfolioItem } from './portfolioCopy';
 
 export const PORTFOLIO_COLLECTION = 'portfolio';
 export const MAX_PORTFOLIO_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
@@ -377,7 +378,7 @@ const fetchPublicPortfolioViaRest = async (projectId: string): Promise<Portfolio
     }
     const normalized = normalizePortfolioItem(docId, decoded);
     if (normalized.is_published === true && normalized.is_deleted === false) {
-      items.push(normalized);
+      items.push(formatPublicPortfolioItem(normalized));
     }
   }
 
@@ -406,7 +407,7 @@ export const fetchPublicPortfolioDetailed = async (): Promise<PublicPortfolioFet
       snapshot.forEach((docSnap) => {
         const item = normalizePortfolioItem(docSnap.id, docSnap.data());
         if (item.is_published === true && item.is_deleted === false) {
-          items.push(item);
+          items.push(formatPublicPortfolioItem(item));
         }
       });
 

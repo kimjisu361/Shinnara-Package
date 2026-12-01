@@ -16,6 +16,44 @@ import {
   X,
 } from 'lucide-react';
 
+const MAX_QUOTE_FILE_BYTES = 7 * 1024 * 1024; // 7MB (keeps safe headroom under Netlify Forms 8MB total request cap)
+const ALLOWED_QUOTE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'zip'] as const;
+const ALLOWED_QUOTE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/x-zip',
+  'multipart/x-zip',
+]);
+
+const validateQuoteAttachment = (file: File): string | null => {
+  if (!file) return null;
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const mime = (file.type || '').toLowerCase().trim();
+
+  const isExtValid = (ALLOWED_QUOTE_EXTENSIONS as readonly string[]).includes(ext);
+  const isMimeValid = !mime || ALLOWED_QUOTE_MIME_TYPES.has(mime);
+
+  if (!isExtValid || !isMimeValid) {
+    return '허용되지 않는 파일 형식입니다. JPG, PNG, WebP, PDF, ZIP 파일만 첨부할 수 있습니다.';
+  }
+
+  if (file.size <= 0) {
+    return '빈 파일은 첨부할 수 없습니다. 다른 파일을 선택해 주세요.';
+  }
+
+  if (file.size > MAX_QUOTE_FILE_BYTES) {
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+    return `첨부 파일 용량(${sizeMb}MB)이 최대 허용 용량(7MB)을 초과했습니다. 7MB 이하의 파일을 선택해 주세요.`;
+  }
+
+  return null;
+};
+
 // Helper to format quantity with thousand commas if it contains 4+ digit numbers
 const formatQuantity = (val: string): string => {
   if (!val || !val.trim()) return '미입력';
@@ -123,6 +161,7 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string>('');
+  const [fileError, setFileError] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
@@ -242,18 +281,31 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setSelectedFile(file);
-      setSelectedFileName(file.name);
-      setFormData((prev) => ({
-        ...prev,
-        fileNote: `${file.name} (${Math.round(file.size / 1024)} KB)`,
-      }));
-    } else {
+    setFileError('');
+
+    if (!file) {
       setSelectedFile(null);
       setSelectedFileName('');
       setFormData((prev) => ({ ...prev, fileNote: '' }));
+      return;
     }
+
+    const validationError = validateQuoteAttachment(file);
+    if (validationError) {
+      e.target.value = '';
+      setSelectedFile(null);
+      setSelectedFileName('');
+      setFormData((prev) => ({ ...prev, fileNote: '' }));
+      setFileError(validationError);
+      return;
+    }
+
+    setSelectedFile(file);
+    setSelectedFileName(file.name);
+    setFormData((prev) => ({
+      ...prev,
+      fileNote: `${file.name} (${Math.round(file.size / 1024)} KB)`,
+    }));
   };
 
   const handleClearFile = (e: React.MouseEvent) => {
@@ -261,6 +313,7 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
     e.stopPropagation();
     setSelectedFile(null);
     setSelectedFileName('');
+    setFileError('');
     setFormData((prev) => ({ ...prev, fileNote: '' }));
   };
 
@@ -292,6 +345,14 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
     if (!formData.agreePrivacy) {
       setErrorMessage('개인정보 수집 및 이용에 동의해 주세요.');
       return;
+    }
+    if (selectedFile) {
+      const attachmentError = validateQuoteAttachment(selectedFile);
+      if (attachmentError) {
+        setFileError(attachmentError);
+        setErrorMessage(attachmentError);
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -389,16 +450,30 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
     <div className="py-12 sm:py-16 bg-[#FDFBF7] min-h-screen">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
-        <div className="max-w-3xl mb-12">
+        <div className="max-w-3xl mb-10">
           <span className="text-xs font-mono font-bold tracking-widest text-[#705847] uppercase block mb-2">
             GET A QUOTE
           </span>
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-[#3E2716] tracking-tight mb-4">
             굿즈 포장 견적 문의
           </h1>
-          <p className="text-base sm:text-lg text-[#5C4433] leading-relaxed">
+          <p className="text-base sm:text-lg text-[#5C4433] leading-relaxed mb-3">
             포장할 굿즈의 종류와 수량, 원하는 포장 방식을 알려주세요. 내용을 확인하고 작업 범위와 일정을 안내해 드립니다.
           </p>
+          <a
+            href="#quote-faq"
+            onClick={(e) => {
+              e.preventDefault();
+              document.getElementById('quote-faq')?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+              });
+            }}
+            className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#5A3921] hover:text-[#3E2716] underline underline-offset-4 transition-colors"
+          >
+            <span>자주 묻는 질문 보기</span>
+            <span aria-hidden="true">↓</span>
+          </a>
         </div>
 
         {/* Contact Channels Grid */}
@@ -901,16 +976,27 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
 
                   {/* File Attachment Slot */}
                   <div className="mt-4">
-                    <label className="block text-xs font-semibold text-[#4A2E1B] mb-1.5">
-                      참고 이미지 또는 발주 파일 첨부
-                    </label>
-                    <label className="border-2 border-dashed border-[#D8C6A8] hover:border-[#5A3921] rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer bg-[#FAF5EC]/50 transition-colors">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-1.5">
+                      <label className="block text-xs font-semibold text-[#4A2E1B]">
+                        참고 이미지 또는 발주 파일 첨부
+                      </label>
+                      <span className="text-[11px] font-medium text-[#705847]">
+                        허용 확장자: JPG, PNG, WebP, PDF, ZIP · 최대 7MB
+                      </span>
+                    </div>
+                    <label
+                      className={`border-2 border-dashed rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-colors ${
+                        fileError
+                          ? 'border-rose-400 bg-rose-50/60'
+                          : 'border-[#D8C6A8] hover:border-[#5A3921] bg-[#FAF5EC]/50'
+                      }`}
+                    >
                       <input
                         type="file"
                         name="file"
                         onChange={handleFileChange}
                         className="hidden"
-                        accept="image/*,.pdf,.zip"
+                        accept=".jpg,.jpeg,.png,.webp,.pdf,.zip,image/jpeg,image/png,image/webp,application/pdf,application/zip"
                       />
                       {selectedFileName ? (
                         <div className="flex items-center justify-between gap-3 w-full max-w-md text-xs font-semibold text-[#4A2E1B]">
@@ -921,24 +1007,33 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
                           <button
                             type="button"
                             onClick={handleClearFile}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E8DEC8] text-[11px] text-rose-600 hover:bg-rose-50 shrink-0"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-[#E8DEC8] text-[11px] text-rose-600 hover:bg-rose-50 shrink-0 cursor-pointer"
                           >
                             <X className="w-3 h-3" />
                             <span>해제</span>
                           </button>
                         </div>
                       ) : (
-                        <div className="flex flex-col items-center gap-1 text-center">
-                          <UploadCloud className="w-6 h-6 text-[#5A3921]" />
-                          <span className="text-xs font-medium text-[#3E2716]">
-                            굿즈 사진, 포장 참고 이미지, 사양서 파일 첨부 (선택)
-                          </span>
-                          <span className="text-[10px] text-[#705847]">
-                            이미지, PDF, ZIP 등 지원
+                        <div className="flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 text-center">
+                          <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FDFBF7] border border-[#D8C6A8] text-xs font-semibold text-[#3E2716]">
+                            <UploadCloud className="w-4 h-4 text-[#5A3921]" />
+                            <span>파일 선택 (선택)</span>
+                          </div>
+                          <span className="text-[11px] sm:text-xs text-[#705847]">
+                            JPG, PNG, WebP, PDF, ZIP · 최대 7MB (1개)
                           </span>
                         </div>
                       )}
                     </label>
+                    {fileError && (
+                      <div
+                        role="alert"
+                        className="mt-2 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2"
+                      >
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span className="leading-relaxed">{fileError}</span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Additional Requests */}
@@ -1005,8 +1100,9 @@ export const QuoteView: React.FC<QuoteViewProps> = ({
 
           {/* Frequently Asked Questions (Below Quote Form) */}
           <section
+            id="quote-faq"
             aria-labelledby="quote-faq-heading"
-            className="pt-6"
+            className="scroll-mt-24 pt-6"
           >
             <div className="bg-[#FAF5EC] border border-[#E8DEC8] rounded-2xl p-6 sm:p-10">
               <div className="mb-6 pb-4 border-b border-[#E8DEC8]">

@@ -14,6 +14,7 @@ const FILTER_TABS: ArchiveFilter[] = ['전체', '포토카드·지류', '굿즈 
 
 const getArchiveFilterGroup = (item: ArchiveItem): Exclude<ArchiveFilter, '전체'> => {
   const cat = (item.category || '').trim().toUpperCase();
+  const titleAndGoods = `${item.title || ''} ${item.goodsType || ''}`.toUpperCase();
   if (
     cat.includes('PHOTOCARD') ||
     cat.includes('OPP') ||
@@ -23,7 +24,10 @@ const getArchiveFilterGroup = (item: ArchiveItem): Exclude<ArchiveFilter, '전�
     cat.includes('포토카드') ||
     cat.includes('지류') ||
     cat.includes('엽서') ||
-    cat.includes('슬리브')
+    cat.includes('스티커') ||
+    cat.includes('슬리브') ||
+    titleAndGoods.includes('엽서') ||
+    titleAndGoods.includes('스티커')
   ) {
     return '포토카드·지류';
   }
